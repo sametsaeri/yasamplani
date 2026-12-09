@@ -30,3 +30,17 @@ model UserData {
   version   Int      @default(1)
   updatedAt DateTime @updatedAt
 }
+
+// Gunluk yedek (rolling 30 gun). Canli UserData'dan bagimsiz.
+model UserBackup {
+  id        String   @id @default(cuid())
+  userId    String
+  gun       String   // YYYY-MM-DD
+  data      Json
+  boyut     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, gun])
+  @@index([userId, gun])
+}

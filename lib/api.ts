@@ -82,6 +82,21 @@ export async function cloudDataKaydet(data: any): Promise<boolean> {
   catch { return false; }
 }
 
+export async function cloudGunlukYedekKaydet(gun: string, data: any): Promise<boolean> {
+  try { await istek("/api/backup", { method: "POST", body: JSON.stringify({ gun, data }) }); return true; }
+  catch { return false; }
+}
+
+export async function cloudGunlukYedekListe(): Promise<{ gun: string; tarih: string; boyut: number }[]> {
+  try { const v = await istek("/api/backup"); return v.ok && Array.isArray(v.liste) ? v.liste : []; }
+  catch { return []; }
+}
+
+export async function cloudGunlukYedekOku(gun: string): Promise<any | null> {
+  try { const v = await istek(`/api/backup?gun=${encodeURIComponent(gun)}`); return v.ok ? v.data : null; }
+  catch { return null; }
+}
+
 // --- Giriş / kilit hata önceliği -------------------------------------------------
 // Bulut + yerel sıralı giriş denemesinden sonra gösterilecek hata metni.
 // ÖNCEKİ HATA: yerel "Bu e-posta kayıtlı değil" mesajı, bulutun "Parola hatalı" /

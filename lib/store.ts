@@ -472,6 +472,18 @@ export function useDb(anahtar: string = KEY) {
     //    senkronu ile kendi hesaplarına gelir.)
   }, [anahtar]);
 
+  const anlamli = (veri: unknown): boolean => {
+    const d = veri as Db | null | undefined;
+    if (!d || typeof d !== "object") return false;
+    const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+    const skor =
+      n(d.transactions) + n(d.plans) + n(d.notes) + n(d.journal) + n(d.goals) +
+      n(d.tasks) + n(d.budgets) + n(d.sablonlar) + n(d.habits) + n(d.habitLogs) +
+      n(d.weights) + n(d.meals) +
+      Math.max(0, n(d.accounts) - 2) +
+      Math.max(0, n(d.ledgers) - 3);
+    return skor > 0;
+  };
   const sunucuDok = (veri: unknown): veri is Db => {
     const d = veri as Db;
     return !!(d && Array.isArray(d.ledgers) && d.ledgers.length > 0);
@@ -490,24 +502,37 @@ export function useDb(anahtar: string = KEY) {
       setSenkron((s) => (s.durum === "beklemede" || s.durum === "baglanti-yok" ? { ...s, durum: "gonderiliyor" } : s));
       const sunucu = await cloudDataGetir();
       if (iptalRef.current) return;
+      const yerel = yerelDbOku(anahtar);
+      const yerelAnlamli = anlamli(yerel);
+      const sunucuAnlamli = anlamli(sunucu);
+
       if (sunucuDok(sunucu)) {
         const sunucuT = Date.parse(sunucu.sonKayit || "") || 0;
         const yerelT = yerelZamanOku(anahtar);
         if (sunucuT > yerelT + 2000) {
-          // Bulut daha güncel (başka cihazda daha yeni yazıldı) → uygula
+          // KORUMA: bos/seed bulut, dolu yerelin ustune ASLA yazilmaz
+          if (yerelAnlamli && !sunucuAnlamli) {
+            const ok = await cloudDataKaydet(yerel as Db);
+            setSenkron(ok ? { durum: "tamam", zaman: saatDamgasi() } : { durum: "baglanti-yok", zaman: saatDamgasi() });
+            return;
+          }
           setDbState(tazele(sunucu));
           setSenkron({ durum: "buluttan-alindi", zaman: saatDamgasi() });
           return;
         }
-        // yerel güncel/berabere → sunucu zaten bizden; durum tamam sayılır
+        // yerel daha yeni/esit
+        if (yerelAnlamli && !sunucuAnlamli) {
+          const ok = await cloudDataKaydet(yerel as Db);
+          setSenkron(ok ? { durum: "tamam", zaman: saatDamgasi() } : { durum: "baglanti-yok", zaman: saatDamgasi() });
+          return;
+        }
         setSenkron({ durum: "tamam", zaman: saatDamgasi() });
         return;
       }
-      // Sunucu boş → yereli sunucuya it (varsa)
+      // Sunucu bos/gecersiz -> yereli sunucuya it (sadece anlamliysa)
       try {
-        const d = yerelDbOku(anahtar);
-        if (d) {
-          const ok = await cloudDataKaydet(d);
+        if (yerel && yerelAnlamli) {
+          const ok = await cloudDataKaydet(yerel);
           setSenkron(ok
             ? { durum: "tamam", zaman: saatDamgasi() }
             : { durum: "baglanti-yok", zaman: saatDamgasi() });
@@ -552,9 +577,18 @@ export function useDb(anahtar: string = KEY) {
         /* depolama dolu olabilir */
       }
       // Bulut (Neon): her kayıtta sunucuya yaz (debounced, fire-and-forget)
-      cloudDataKaydet(s)
-        .then((ok) => ok && setSenkron({ zaman: saatDamgasi(), durum: "tamam" }))
-        .catch(() => {});
+      // Bulut (Neon): her kayitta sunucuya yaz (debounced).
+      // KORUMA: bos/seed yerel durum, dolu bulutun ustune ASLA yazilmaz.
+      (async () => {
+        try {
+          if (!anlamli(db)) {
+            const sunucu = await cloudDataGetir();
+            if (sunucu && anlamli(sunucu)) return;
+          }
+          const ok = await cloudDataKaydet(s);
+          if (ok) setSenkron({ zaman: saatDamgasi(), durum: "tamam" });
+        } catch { /* baglanti yok */ }
+      })();
       // D2: masaüstünde veri diske de yazılır (tarayıcı deposu silinse bile kaybolmaz).
       // Kullanıcı bazlı dosyaya yazılır → masaüstünde hesaplar birbirinin
       // defterini göremez (aynı andaki tek dosya paylaşımı hatası giderildi).

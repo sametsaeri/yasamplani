@@ -31,6 +31,14 @@ export async function diskYedekYaz(icerik: string): Promise<void> {
   await window.elektron!.yedekYaz(ad, icerik);
 }
 
+/** Gunluk yedek: gunde 1 dosya (yedek-YYYY-MM-DD.json), 30 gun saklanir. */
+export async function diskGunlukYedekYaz(icerik: string, gun: string): Promise<void> {
+  if (!elektronVar()) return;
+  const temizGun = (gun || "").replace(/[^0-9-]/g, "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(temizGun)) return;
+  await window.elektron!.yedekYaz(`yedek-${temizGun}.json`, icerik);
+}
+
 export async function diskYedekListe(): Promise<{ ad: string; tarih: number; boyut: number }[]> {
   if (!elektronVar()) return [];
   try {

@@ -16,7 +16,8 @@ import { buAy, bugun, para, trh } from "../../lib/format";
 import { cikis, giris, hatirlanan, kullaniciAd, kullanicilariYukle, otomatikGiris, oturum, parolaHatirla, unut, veriAnahtari } from "../../lib/auth";
 import { cloudMe, cloudGiris, cloudCikis, girisHatasiSec, apiTokenAl } from "../../lib/api";
 import { otoYedekle } from "../../lib/yedek";
-import { diskYedekYaz } from "../../lib/elektron";
+import { diskYedekYaz, diskGunlukYedekYaz } from "../../lib/elektron";
+import { cloudGunlukYedekKaydet } from "../../lib/api";
 import { Btn, Card, KullaniciPaneli, Stat, yakinlastirmaBaslat } from "../../components/ui";
 import { bugunkuOdemeler, kalanEtiket, TUR_EMOJI, TUR_ETIKET, yaklasanOdemeler } from "../../lib/hatirlatici";
 import type { Odeme } from "../../lib/hatirlatici";
@@ -454,8 +455,13 @@ function Uygulama({ eposta, onCikis }: { eposta: string; onCikis: () => void }) 
     try {
       const r = otoYedekle(db, NS);
       if (r.yazildi) void diskYedekYaz(r.metin);
+      // Gunluk rolling 30 gun: bu bilgisayara (Electron) + Neon'a
+      if (r.gunlukYazildi && r.gunlukMetin && r.gunlukId) {
+        void diskGunlukYedekYaz(r.gunlukMetin, r.gunlukId);
+        void cloudGunlukYedekKaydet(r.gunlukId, r.gunlukMetin);
+      }
     } catch {
-      /* yedek hatası uygulamayı durdurmaz */
+      /* yedek hatasi uygulamayi durdurmaz */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db]);

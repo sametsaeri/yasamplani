@@ -16,7 +16,9 @@ let pencere = null;
 // Disk yedeği geçmişi: son 24 yedek saklanır; eskiler otomatik silinir.
 // "z-kapanis-son.json" adıyla en son kapanış yedeği ayrıca korunur (z ile
 // alfabetik olarak en sonda kalır, temizlik döngüsünde ilk o silinmez).
-const AZAMI_DOSYA = 24;
+// "z-kapanis-son-*.json" kapanis yedegi ayrica tutulur.
+// Gunluk yedekler (yedek-YYYY-MM-DD.json) 30 gunluk rolling pencere icin saklanir.
+const AZAMI_DOSYA = 60;
 
 function yedekKlasor() {
   const k = path.join(app.getPath("userData"), "yedekler");
@@ -28,8 +30,25 @@ ipcMain.handle("yedek-yaz", (_olay, ad, icerik) => {
   const temiz = path.basename(String(ad || "yedek.json"));
   fs.writeFileSync(path.join(yedekKlasor(), temiz), String(icerik || ""), "utf8");
   const dosyalar = fs.readdirSync(yedekKlasor()).filter((f) => f.endsWith(".json")).sort();
-  while (dosyalar.length > AZAMI_DOSYA) {
-    fs.unlinkSync(path.join(yedekKlasor(), dosyalar.shift()));
+  // kapanis yedeklerini koru, gunluk (yedek-YYYY-MM-DD.json) + digerlerini sinirla
+  const gunluk = dosyalar.filter((f) => /^yedek-\d{4}-\d{2}-\d{2}\.json$/.test(f));
+  const kapanis = dosyalar.filter((f) => f.startsWith("z-kapanis-son"));
+  const diger = dosyalar.filter((f) => !gunluk.includes(f) && !kapanis.includes(f));
+  // gunluk: son 30'u tut
+  while (gunluk.length > 30) {
+    const sil = gunluk.shift();
+    try { fs.unlinkSync(path.join(yedekKlasor(), sil)); } catch {}
+  }
+  // diger (anlik/saatlik) dosyalar: son 30'u tut
+  while (diger.length > 30) {
+    const sil = diger.shift();
+    try { fs.unlinkSync(path.join(yedekKlasor(), sil)); } catch {}
+  }
+  // genel sinir (kapanis dosyalari haric)
+  const kalan = fs.readdirSync(yedekKlasor()).filter((f) => f.endsWith(".json") && !f.startsWith("z-kapanis-son")).sort();
+  while (kalan.length > AZAMI_DOSYA) {
+    const sil = kalan.shift();
+    try { fs.unlinkSync(path.join(yedekKlasor(), sil)); } catch {}
   }
   return true;
 });
