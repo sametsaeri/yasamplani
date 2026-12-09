@@ -10,6 +10,12 @@ function gunNorm(v: unknown): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
 }
 
+// Sunucunun kendi aldigi anlik yedekler: "s:2026-12-10T14" / "k:2026-12-10T14:05:09"
+function anlikNorm(v: unknown): string | null {
+  const s = String(v || "").trim();
+  return /^[sk]:\d{4}-\d{2}-\d{2}T[\d:.]{2,12}$/.test(s) ? s : null;
+}
+
 function anlamli(data: unknown): boolean {
   const d = data as any;
   if (!d || typeof d !== "object") return false;
@@ -25,7 +31,7 @@ export async function OPTIONS(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const oturum = await oturumdanKullanici();
   if (!oturum) return jsonC(req, { hata: "Oturum yok." }, 401);
-  const gun = gunNorm(req.nextUrl.searchParams.get("gun"));
+  const gun = gunNorm(req.nextUrl.searchParams.get("gun")) || anlikNorm(req.nextUrl.searchParams.get("gun"));
   if (gun) {
     const row = await (prisma as any).userBackup.findUnique({ where: { userId_gun: { userId: oturum.userId, gun } } });
     if (!row) return jsonC(req, { hata: "Yedek bulunamadi." }, 404);
@@ -36,7 +42,7 @@ export async function GET(req: NextRequest) {
   const liste = await (prisma as any).userBackup.findMany({
     where: { userId: oturum.userId },
     orderBy: { gun: "desc" },
-    take: TUT,
+    take: 200,
     select: { gun: true, updatedAt: true, boyut: true },
   });
   return jsonC(req, { ok: true, liste: liste.map((r: any) => ({ gun: r.gun, tarih: r.updatedAt, boyut: r.boyut })) });
@@ -63,7 +69,8 @@ export async function POST(req: NextRequest) {
 
     // Rolling 30 gun: en eskileri sil
     const eski = await (prisma as any).userBackup.findMany({
-      where: { userId: oturum.userId },
+      // yalniz gunluk kayitlar (s:/k: onekli sunucu goruntuleri ayri yonetilir)
+      where: { userId: oturum.userId, NOT: [{ gun: { startsWith: "s:" } }, { gun: { startsWith: "k:" } }] },
       orderBy: { gun: "desc" },
       skip: TUT,
       select: { id: true },

@@ -386,6 +386,8 @@ export function KullaniciPaneli({
       case "buluttan-alindi": return `Buluttan alındı${z}`;
       case "baglanti-yok": return "Bağlantı yok — veriler yerelde";
       case "beklemede": return "Yerel mod";
+      case "cakisma": return `Başka cihazla birleştirildi — önceki hâl yedeklendi${z}`;
+      case "kayip-engellendi": return "Büyük silme buluta gönderilmedi — bulut korundu";
       default: return null;
     }
   })();

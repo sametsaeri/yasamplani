@@ -82,6 +82,39 @@ export async function cloudDataKaydet(data: any): Promise<boolean> {
   catch { return false; }
 }
 
+// --- Surum kontrollu bulut senkronu ---------------------------------------------
+export type BulutVeri = { data: any; version: number };
+export type KaydetSonuc =
+  | { ok: true; version: number }
+  | { ok: false; neden: "surum" | "buyuk-kayip" | "ag"; version?: number };
+
+/** Sunucudaki veri + surum numarasi (ag hatasinda null). */
+export async function cloudVeriAl(): Promise<BulutVeri | null> {
+  try {
+    const v = await istek("/api/data");
+    return v.ok ? { data: v.data, version: Number(v.version) || 0 } : null;
+  } catch { return null; }
+}
+
+/** Surum kontrollu kayit: sunucu baska cihazdan guncellendiyse 409 → {ok:false, neden:"surum"}. */
+export async function cloudVeriYaz(data: any, version: number | null, zorla = false): Promise<KaydetSonuc> {
+  try {
+    const t = apiTokenAl();
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (t) headers.Authorization = "Bearer " + t;
+    const govde: any = { data, zorla };
+    if (version !== null) govde.version = version;
+    const body = JSON.stringify(govde);
+    // keepalive: sekme kapanirken de istek tamamlansin (tarayici siniri ~64 KB)
+    const r = await fetch(BASE + "/api/data", { method: "PUT", headers, credentials: "include", body, keepalive: body.length < 60000 });
+    let v: any = null;
+    try { v = await r.json(); } catch { /* */ }
+    if (r.ok && v?.ok) return { ok: true, version: Number(v.version) || 0 };
+    if (r.status === 409) return { ok: false, neden: v?.neden === "buyuk-kayip" ? "buyuk-kayip" : "surum", version: v?.version };
+    return { ok: false, neden: "ag" };
+  } catch { return { ok: false, neden: "ag" }; }
+}
+
 export async function cloudGunlukYedekKaydet(gun: string, data: any): Promise<boolean> {
   try { await istek("/api/backup", { method: "POST", body: JSON.stringify({ gun, data }) }); return true; }
   catch { return false; }

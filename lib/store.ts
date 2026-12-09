@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cloudDataGetir, cloudDataKaydet } from "./api";
+import { cloudVeriAl, cloudVeriYaz } from "./api";
 
 export type Ledger = {
   id: string;
@@ -395,7 +395,7 @@ function load(anahtar: string): { db: Db; not: string | null } {
   return { db: seed(), not: null };
 }
 
-export type SenkronDurum = "beklemede" | "gonderiliyor" | "tamam" | "buluttan-alindi" | "kapatildi" | "baglanti-yok";
+export type SenkronDurum = "beklemede" | "gonderiliyor" | "tamam" | "buluttan-alindi" | "kapatildi" | "baglanti-yok" | "cakisma" | "kayip-engellendi";
 
 export type SenkronBilgi = {
   durum: SenkronDurum;
@@ -420,10 +420,72 @@ function yerelDbOku(anahtar: string): Db | null {
   return null;
 }
 
-/** localStorage'daki verinin sonKayit zaman damgası (ms; yoksa 0). */
-function yerelZamanOku(anahtar: string): number {
-  const d = yerelDbOku(anahtar);
-  return Date.parse(d?.sonKayit || "") || 0;
+// --- Surum takipli senkron durumu (localStorage) -------------------------------
+// surum: bu cihazin en son esitledigi sunucu surumu. kirli: buluta gonderilmemis
+// yerel degisiklik var. Cakismada yerel kopya ayrica saklanir (veri kaybolmaz).
+const SURUM = (k: string) => `${k}:bulut-surum`;
+const KIRLI = (k: string) => `${k}:bulut-kirli`;
+export const CAKISMA = (k: string) => `hp-cakisma:${k}`;
+function surumOku(k: string): number | null {
+  const v = localStorage.getItem(SURUM(k));
+  return v !== null && /^\d+$/.test(v) ? Number(v) : null;
+}
+function surumYaz(k: string, v: number) { try { localStorage.setItem(SURUM(k), String(v)); } catch { /* */ } }
+function kirliMi(k: string): boolean { return localStorage.getItem(KIRLI(k)) === "1"; }
+function kirliYaz(k: string, v: boolean) { try { if (v) localStorage.setItem(KIRLI(k), "1"); else localStorage.removeItem(KIRLI(k)); } catch { /* */ } }
+// Taban: bu cihazin bulutla en son esitledigi veri. Cakismada 3 yollu
+// birlestirme icin kullanilir (taban ↔ yerel ↔ sunucu).
+const TABAN = (k: string) => `${k}:bulut-taban`;
+function tabanYaz(k: string, veri: unknown) { try { localStorage.setItem(TABAN(k), JSON.stringify(veri)); } catch { /* */ } }
+function tabanOku(k: string): any | null { try { return JSON.parse(localStorage.getItem(TABAN(k)) || "null"); } catch { return null; } }
+
+/**
+ * 3 yollu birlestirme: sunucu esas alinir; yerelde tabana gore yapilan
+ * degisiklikler (yeni / duzenlenen / silinen kayit) sunucunun da ayni kaydi
+ * degistirmedigi yerlerde uygulanir. Kimlikli (id) dizi alanlari kayit
+ * bazinda, diger alanlar alan bazinda birlestirilir. Iki taraf ayni kaydi
+ * degistirdiyse sunucu kazanir (yerel hal cakisma yedeginde durur).
+ */
+export function ucYolluBirlestir(taban: any, yerel: any, sunucu: any): any {
+  const es = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const sonuc: any = { ...sunucu };
+  const alanlar = new Set([...Object.keys(yerel || {}), ...Object.keys(sunucu || {})]);
+  alanlar.forEach((alan) => {
+    if (alan === "sonKayit") return;
+    const t = taban?.[alan], y = yerel?.[alan], s = sunucu?.[alan];
+    if (es(y, t)) return; // yerelde degismemis → sunucu
+    if (es(s, t)) { sonuc[alan] = y; return; } // yalniz yerelde degismis → yerel
+    const kimlikli = (v: unknown) => Array.isArray(v) && v.every((x) => x && typeof x === "object" && "id" in x);
+    if (kimlikli(y) && kimlikli(s) && (t === undefined || kimlikli(t))) {
+      const harita = (v: any[] | undefined) => new Map((v || []).map((x: any) => [x.id, x]));
+      const T = harita(t), Y = harita(y), S = harita(s);
+      const cikti: any[] = [];
+      (s as any[]).forEach((sx) => {
+        const yx = Y.get(sx.id), tx = T.get(sx.id);
+        if (!yx) { if (tx && es(sx, tx)) return; cikti.push(sx); return; } // yerelde silinmis (sunucu degistirmediyse sil)
+        if (tx && es(sx, tx) && !es(yx, tx)) { cikti.push(yx); return; } // yalniz yerelde duzenlenmis
+        cikti.push(sx);
+      });
+      (y as any[]).forEach((yx) => { if (!S.has(yx.id) && !T.has(yx.id)) cikti.push(yx); }); // yerelde yeni
+      sonuc[alan] = cikti;
+    }
+    // ikisi de degismis, kimliksiz alan → sunucu kalir
+  });
+  return sonuc;
+}
+
+/** Cakismada ezilecek yerel veriyi sakla: son 10 kopya + masaustunde diske dosya. */
+function cakismaYedekle(k: string, veri: Db) {
+  try {
+    const liste = JSON.parse(localStorage.getItem(CAKISMA(k)) || "[]");
+    const l = Array.isArray(liste) ? liste : [];
+    l.unshift({ id: new Date().toISOString(), tarih: new Date().toLocaleString("tr-TR"), veri });
+    localStorage.setItem(CAKISMA(k), JSON.stringify(l.slice(0, 10)));
+  } catch { /* depolama dolu */ }
+  try {
+    const ad = `z-cakisma-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    (window as any).elektron?.yedekYaz(ad, JSON.stringify(veri)).catch(() => {});
+  } catch { /* */ }
 }
 
 export function useDb(anahtar: string = KEY) {
@@ -489,63 +551,118 @@ export function useDb(anahtar: string = KEY) {
     return !!(d && Array.isArray(d.ledgers) && d.ledgers.length > 0);
   };
 
-  // Bulut (Neon) senkronizasyonu: PC (masaüstü) ↔ Web artık "son yazan kazanır"
-  // zaman damgasıyla güvenli şekilde eşleşir:
-  //  - Sunucudaki veri DAHA YENİ ise → bulut tarafı uygulanır (başka cihazda
-  //    yapılmış değişiklikler buraya gelir).
-  //  - Yerel veri DAHA YENİ ise → yerel veri sunucuya itilir.
-  //  - 2 dakikada bir sessiz kontrol: başka cihazda değişiklik varsa buraya gelir.
+  // Bulut (Neon) senkronizasyonu — SURUM KONTROLLU (veri kaybi olmaz):
+  //  - Sunucu her kayitta surum numarasini 1 artirir; bu cihaz en son gordugu
+  //    surumu saklar. Kayit yalniz o surum hala gecerliyse kabul edilir.
+  //  - Sunucu surumu degismis + yerelde gonderilmemis degisiklik yok → bulut uygulanir.
+  //  - Sunucu surumu degismis + yerelde gonderilmemis degisiklik VAR → cakisma:
+  //    bulut uygulanir, yerel kopya "cakisma yedegi" olarak saklanir.
+  //  - Sunucu surumu ayni + yerel kirli → yerel buluta gonderilir.
+  //  - 2 dakikada bir ve sekmeye donuldugunde kontrol edilir.
   const iptalRef = useRef(false);
+
+  const bulutuUygula = (veri: Db, surum: number) => {
+    surumRef.current = surum;
+    surumYaz(anahtar, surum);
+    kirliYaz(anahtar, false);
+    tabanYaz(anahtar, veri);
+    kullaniciDegistirdiRef.current = false;
+    setDbState(tazele(veri));
+  };
+
+  // Yereldeki EN GUNCEL veriyi buluta gonderir (sirayla; ayni anda tek istek).
+  const buluttaItele = useCallback((): Promise<void> => {
+    const is = itmeZinciriRef.current.then(async () => {
+      if (iptalRef.current) return;
+      const yerel = yerelDbOku(anahtar);
+      if (!yerel || !kirliMi(anahtar) || surumRef.current === null) return;
+      let r = await cloudVeriYaz(yerel, surumRef.current);
+      if (!r.ok && r.neden === "buyuk-kayip") {
+        const onay = typeof window !== "undefined" && window.confirm(
+          "Bu kayıt buluttaki verilerin yarısından fazlasını silecek.\n\nBilerek mi sildin? (Tamam = buluta kaydet, İptal = bulutu koru)"
+        );
+        if (!onay) {
+          setSenkron({ durum: "kayip-engellendi", zaman: saatDamgasi() });
+          return;
+        }
+        r = await cloudVeriYaz(yerel, surumRef.current, true);
+      }
+      if (r.ok) {
+        surumRef.current = r.version;
+        surumYaz(anahtar, r.version);
+        tabanYaz(anahtar, yerel);
+        // gonderim sirasinda yeni degisiklik olduysa kirli kalsin
+        if (JSON.stringify(yerelDbOku(anahtar)) === JSON.stringify(yerel)) kirliYaz(anahtar, false);
+        setSenkron({ durum: "tamam", zaman: saatDamgasi() });
+        return;
+      }
+      if (r.neden === "surum") {
+        // baska cihaz daha yeni veri yazmis → tam senkron (cakisma yedegiyle)
+        surumRef.current = null;
+        void senkronYapRef.current();
+        return;
+      }
+      setSenkron({ durum: "baglanti-yok", zaman: saatDamgasi() });
+    }).catch(() => {});
+    itmeZinciriRef.current = is;
+    return is;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anahtar]);
+
   const senkronYap = useCallback(async (): Promise<void> => {
     if (typeof window === "undefined") return;
     try {
       setSenkron((s) => (s.durum === "beklemede" || s.durum === "baglanti-yok" ? { ...s, durum: "gonderiliyor" } : s));
-      const sunucu = await cloudDataGetir();
+      const b = await cloudVeriAl();
       if (iptalRef.current) return;
+      if (!b) { setSenkron({ durum: "baglanti-yok", zaman: saatDamgasi() }); return; }
+      const sunucu = b.data;
       const yerel = yerelDbOku(anahtar);
-      const yerelAnlamli = anlamli(yerel);
-      const sunucuAnlamli = anlamli(sunucu);
+      const kirli = kirliMi(anahtar);
+      const sonSurum = surumOku(anahtar);
 
-      if (sunucuDok(sunucu)) {
-        const sunucuT = Date.parse(sunucu.sonKayit || "") || 0;
-        const yerelT = yerelZamanOku(anahtar);
-        if (sunucuT > yerelT + 2000) {
-          // KORUMA: bos/seed bulut, dolu yerelin ustune ASLA yazilmaz
-          if (yerelAnlamli && !sunucuAnlamli) {
-            const ok = await cloudDataKaydet(yerel as Db);
-            setSenkron(ok ? { durum: "tamam", zaman: saatDamgasi() } : { durum: "baglanti-yok", zaman: saatDamgasi() });
-            return;
-          }
-          setDbState(tazele(sunucu));
-          setSenkron({ durum: "buluttan-alindi", zaman: saatDamgasi() });
-          return;
-        }
-        // yerel daha yeni/esit
-        if (yerelAnlamli && !sunucuAnlamli) {
-          const ok = await cloudDataKaydet(yerel as Db);
-          setSenkron(ok ? { durum: "tamam", zaman: saatDamgasi() } : { durum: "baglanti-yok", zaman: saatDamgasi() });
-          return;
-        }
+      // Sunucu bos → anlamli yereli gonder
+      if (!sunucuDok(sunucu)) {
+        surumRef.current = b.version;
+        if (yerel && anlamli(yerel)) { kirliYaz(anahtar, true); await buluttaItele(); }
+        else setSenkron({ durum: "beklemede", zaman: saatDamgasi() });
+        return;
+      }
+      // KORUMA: bos/seed bulut, dolu yerelin ustune ASLA yazilmaz
+      if (yerel && anlamli(yerel) && !anlamli(sunucu)) {
+        surumRef.current = b.version;
+        kirliYaz(anahtar, true);
+        await buluttaItele();
+        return;
+      }
+      if (sonSurum !== null && b.version === sonSurum) {
+        surumRef.current = b.version;
+        if (kirli) { await buluttaItele(); return; }
         setSenkron({ durum: "tamam", zaman: saatDamgasi() });
         return;
       }
-      // Sunucu bos/gecersiz -> yereli sunucuya it (sadece anlamliysa)
-      try {
-        if (yerel && yerelAnlamli) {
-          const ok = await cloudDataKaydet(yerel);
-          setSenkron(ok
-            ? { durum: "tamam", zaman: saatDamgasi() }
-            : { durum: "baglanti-yok", zaman: saatDamgasi() });
-        } else {
-          setSenkron({ durum: "beklemede", zaman: saatDamgasi() });
-        }
-      } catch {
-        setSenkron({ durum: "baglanti-yok", zaman: saatDamgasi() });
+      // Sunucu baska yerden guncellenmis (ya da bu cihaz ilk kez surumlu senkronda)
+      const farkli = !!yerel && JSON.stringify({ ...yerel, sonKayit: "" }) !== JSON.stringify({ ...sunucu, sonKayit: "" });
+      const cakisma = farkli && (kirli || sonSurum === null) && anlamli(yerel);
+      if (cakisma && yerel) cakismaYedekle(anahtar, yerel);
+      const taban = tabanOku(anahtar);
+      if (cakisma && kirli && yerel && taban) {
+        // Iki tarafin degisikliklerini birlestir, bulutu uygula, birlesmis hali gonder
+        const birlesik = ucYolluBirlestir(taban, yerel, sunucu) as Db;
+        bulutuUygula(sunucu, b.version);
+        kullaniciDegistirdiRef.current = true; // birlesik hal buluta gidecek
+        setDbState(tazele(birlesik));
+        setSenkron({ durum: "cakisma", zaman: saatDamgasi() });
+        return;
       }
+      bulutuUygula(sunucu, b.version);
+      setSenkron({ durum: cakisma && kirli ? "cakisma" : "buluttan-alindi", zaman: saatDamgasi() });
     } catch {
       setSenkron({ durum: "baglanti-yok", zaman: saatDamgasi() });
     }
-  }, [anahtar]);
+  }, [anahtar, buluttaItele]);
+  const senkronYapRef = useRef(senkronYap);
+  senkronYapRef.current = senkronYap;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -556,7 +673,10 @@ export function useDb(anahtar: string = KEY) {
       if (yaziyorRef.current) return;
       void senkronYap();
     }, 120_000);
-    return () => { iptalRef.current = true; window.clearInterval(id); };
+    // Sekmeye/pencereye donuldugunde hemen kontrol et (baska cihazdaki degisiklik gelsin)
+    const gorunur = () => { if (document.visibilityState === "visible" && !yaziyorRef.current) void senkronYap(); };
+    document.addEventListener("visibilitychange", gorunur);
+    return () => { iptalRef.current = true; window.clearInterval(id); document.removeEventListener("visibilitychange", gorunur); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anahtar]);
 
@@ -576,19 +696,14 @@ export function useDb(anahtar: string = KEY) {
       } catch {
         /* depolama dolu olabilir */
       }
-      // Bulut (Neon): her kayıtta sunucuya yaz (debounced, fire-and-forget)
-      // Bulut (Neon): her kayitta sunucuya yaz (debounced).
-      // KORUMA: bos/seed yerel durum, dolu bulutun ustune ASLA yazilmaz.
-      (async () => {
-        try {
-          if (!anlamli(db)) {
-            const sunucu = await cloudDataGetir();
-            if (sunucu && anlamli(sunucu)) return;
-          }
-          const ok = await cloudDataKaydet(s);
-          if (ok) setSenkron({ zaman: saatDamgasi(), durum: "tamam" });
-        } catch { /* baglanti yok */ }
-      })();
+      // Bulut (Neon): YALNIZ kullanicinin yaptigi degisiklik gonderilir (surum
+      // kontrollu). Buluttan gelen / ilk yuklenen veri geri gonderilmez → eski
+      // veri tasiyan bir cihaz yeni verinin ustune yazamaz.
+      if (kullaniciDegistirdiRef.current) {
+        kullaniciDegistirdiRef.current = false;
+        kirliYaz(anahtar, true);
+        void buluttaItele();
+      }
       // D2: masaüstünde veri diske de yazılır (tarayıcı deposu silinse bile kaybolmaz).
       // Kullanıcı bazlı dosyaya yazılır → masaüstünde hesaplar birbirinin
       // defterini göremez (aynı andaki tek dosya paylaşımı hatası giderildi).
@@ -618,7 +733,14 @@ export function useDb(anahtar: string = KEY) {
     };
   }, [db, anahtar]);
 
+  // true → bir sonraki db degisikligi KULLANICIDAN geldi (buluta gonderilir).
+  // Buluttan uygulanan / ilk yuklenen veri buluta geri gonderilmez.
+  const kullaniciDegistirdiRef = useRef(false);
+  const surumRef = useRef<number | null>(null);
+  const itmeZinciriRef = useRef<Promise<void>>(Promise.resolve());
+
   const setDb = (updater: (d: Db) => Db) => {
+    kullaniciDegistirdiRef.current = true;
     // Not: structuredClone burada her tuş vuruşunda tüm veritabanını klonlayıp,
     // değişmeyen alanların referansını da bozarak tüm useMemo'ları geçersiz
     // kılıyordu → arayüz veri büyüdükçe donuyordu. Güncelleyiciler zaten
@@ -627,7 +749,7 @@ export function useDb(anahtar: string = KEY) {
     setDbState((prev) => ({ ...prev, ...updater(prev) }));
   };
 
-  const replaceAll = (next: Db) => setDbState(tazele(next));
+  const replaceAll = (next: Db) => { kullaniciDegistirdiRef.current = true; setDbState(tazele(next)); };
 
   const senkronBilgi: SenkronBilgi = {
     durum: senkron.durum,

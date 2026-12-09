@@ -9,7 +9,10 @@ import { csvAktar, indir, islemCsv } from "../lib/csv";
 import { dokumHtml, dokumIndir, dokumXls, type Dokum, type DokumSatir } from "../lib/dokum";
 import { bakiyeler } from "../lib/finance";
 import { pdfKaydet } from "../lib/elektron";
-import { otoListele, otoOku, type OtoBilgi } from "../lib/yedek";
+import { otoListele, otoOku, gunAnahtari, type OtoBilgi } from "../lib/yedek";
+import { pcYedekDurum, pcKlasorSec, pcIzinYenile, pcYedekYaz, type PcYedekDurum } from "../lib/pcYedek";
+import { cloudGunlukYedekListe, cloudGunlukYedekOku } from "../lib/api";
+import { CAKISMA } from "../lib/store";
 import { diskYedekListe, diskYedekOku, diskYedekYaz, elektronVar } from "../lib/elektron";
 import {
   VARSAYILAN_MODEL,
@@ -268,8 +271,18 @@ export function RaporView({ db, setDb, replaceAll, anahtar }: Props & { anahtar:
   const [diskListe, setDiskListe] = useState<{ ad: string; tarih: number; boyut: number }[]>([]);
   const [bozuk, setBozuk] = useState<{ tarih: string; boyut: number } | null>(null);
 
+  const [pcDurum, setPcDurum] = useState<{ durum: PcYedekDurum; ad?: string; son?: string }>({ durum: "secilmedi" });
+  const [bulutListe, setBulutListe] = useState<{ gun: string; tarih: string; boyut: number }[] | null>(null);
+  const [cakismaListe, setCakismaListe] = useState<{ id: string; tarih: string; veri: Db }[]>([]);
+
   const listeleriTazele = () => {
     setOtoListe(otoListele(anahtar));
+    void pcYedekDurum(anahtar).then(setPcDurum);
+    void cloudGunlukYedekListe().then(setBulutListe);
+    try {
+      const l = JSON.parse(localStorage.getItem(CAKISMA(anahtar)) || "[]");
+      setCakismaListe(Array.isArray(l) ? l : []);
+    } catch { setCakismaListe([]); }
     void diskYedekListe().then(setDiskListe);
     try {
       const ham = localStorage.getItem(`hp-bozuk:${anahtar}`);
@@ -284,6 +297,30 @@ export function RaporView({ db, setDb, replaceAll, anahtar }: Props & { anahtar:
     if (!confirm(`${o.tarih} anlık görüntüsüne geri dönsün mü? Mevcut verinin yerini alacak.`)) return;
     replaceAll(v);
     alert("Geri yüklendi ✅");
+  };
+
+  const yedekTuru = (gun: string) =>
+    gun.startsWith("s:") ? "Saatlik (kayıt öncesi)" : gun.startsWith("k:") ? "Silme öncesi" : "Günlük";
+  const yedekZamani = (gun: string, tarih: string) => {
+    if (gun.startsWith("s:") || gun.startsWith("k:")) {
+      const iso = gun.slice(2);
+      const d = new Date(iso.length === 13 ? iso + ":00:00Z" : iso + "Z"); // sunucu UTC yazar
+      return isNaN(d.getTime()) ? gun : d.toLocaleString("tr-TR", { dateStyle: "short", timeStyle: iso.length === 13 ? "short" : "medium" });
+    }
+    return `${trh(gun)} • son: ${new Date(tarih).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}`;
+  };
+  const bulutGeriYukle = async (gun: string, etiket: string) => {
+    if (!confirm(`${etiket} bulut yedeğine geri dönülsün mü?\n\nŞu anki veri önce bilgisayarına indirilecek, sonra yedek yüklenecek.`)) return;
+    const v = await cloudGunlukYedekOku(gun);
+    if (!v || !v.ledgers || !v.accounts) return alert("Bulut yedeği okunamadı.");
+    yedekIndir();
+    replaceAll(v);
+    alert("Bulut yedeği geri yüklendi ✅");
+  };
+  const pcSimdiYaz = async () => {
+    const ok = await pcYedekYaz(anahtar, JSON.stringify(db), gunAnahtari());
+    setPcDurum(await pcYedekDurum(anahtar));
+    alert(ok ? "PC klasörüne yedek yazıldı ✅" : "Yazılamadı — klasör izni gerekli olabilir.");
   };
 
   const diskGeriYukle = async (ad: string) => {
@@ -665,6 +702,78 @@ export function RaporView({ db, setDb, replaceAll, anahtar }: Props & { anahtar:
           <div><b>1.</b> Ledger (defter) dosyasını aktar → <b>2.</b> Account (hesap) → <b>3.</b> Transaction (işlem). Sıra önemli, yoksa işlemler atlanır.</div>
           <div>CSV adı <b>ledger</b> / <b>account</b> / <b>transaction</b> içermeli (Base44 dışa aktarma).</div>
         </div>
+      </Card>
+
+      <Card>
+        <Baslik sag={<Btn kucuk ghost onClick={listeleriTazele}>🔄 Yenile</Btn>}>
+          🛡 Bulut & PC Yedekleri <span className="text-xs font-normal text-slate-400">• veri kaybına karşı</span>
+        </Baslik>
+        <p className="mb-3 text-[13px] text-slate-500">
+          Sunucu her kayıttan önce eski hâli saklar (saatlik, son 72 saat) ve büyük silmeleri ayrıca yedekler.
+          Günlük yedekler 30 gün tutulur. Başka cihazla çakışmada bu cihazdaki son hâl aşağıda saklanır.
+        </p>
+
+        <h4 className="mb-1 text-xs font-semibold uppercase text-slate-400">💻 PC klasörüne otomatik yedek</h4>
+        {elektronVar() ? (
+          <p className="mb-3 text-[13px] text-slate-500">Masaüstü uygulaması yedekleri zaten bilgisayardaki yedekler klasörüne yazıyor (aşağıda “Disk yedekleri”).</p>
+        ) : pcDurum.durum === "desteklenmiyor" ? (
+          <p className="mb-3 text-[13px] text-amber-700">Bu tarayıcı klasöre yazmayı desteklemiyor. Chrome veya Edge kullan ya da masaüstü uygulamasını kur.</p>
+        ) : (
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px]">
+            {pcDurum.durum === "hazir" && <span className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">✓ Açık: {pcDurum.ad}{pcDurum.son ? ` • son: ${pcDurum.son}` : ""}</span>}
+            {pcDurum.durum === "izin-gerekli" && <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">⚠ “{pcDurum.ad}” için izin gerekli</span>}
+            {pcDurum.durum === "secilmedi" && <span className="text-slate-500">Klasör seçilmedi.</span>}
+            {pcDurum.durum === "izin-gerekli" && (
+              <Btn kucuk onClick={async () => { if (await pcIzinYenile(anahtar)) await pcSimdiYaz(); else setPcDurum(await pcYedekDurum(anahtar)); }}>İzni Ver</Btn>
+            )}
+            <Btn kucuk ghost onClick={async () => { if (await pcKlasorSec(anahtar)) await pcSimdiYaz(); }}>
+              {pcDurum.durum === "secilmedi" ? "Klasör Seç" : "Klasörü Değiştir"}
+            </Btn>
+            {pcDurum.durum === "hazir" && <Btn kucuk ghost onClick={() => void pcSimdiYaz()}>Şimdi PC'ye Yaz</Btn>}
+          </div>
+        )}
+
+        <h4 className="mb-1 text-xs font-semibold uppercase text-slate-400">☁ Bulut yedekleri</h4>
+        {bulutListe === null ? <p className="text-xs text-slate-400">Yükleniyor…</p> : bulutListe.length === 0 ? (
+          <p className="text-xs text-slate-400">Bulut yedeği yok (giriş yapılmamış olabilir).</p>
+        ) : (
+          <div className="max-h-72 overflow-auto">
+            <table className="w-full text-[13px]">
+              <tbody>
+                {[...bulutListe].sort((a, c) => (a.tarih < c.tarih ? 1 : -1)).map((y) => (
+                  <tr key={y.gun} className="border-b border-slate-100">
+                    <td className="p-2">{yedekZamani(y.gun, y.tarih)}</td>
+                    <td className="p-2 text-xs text-slate-500">{yedekTuru(y.gun)}</td>
+                    <td className="p-2 text-slate-500">{Math.max(1, Math.round(y.boyut / 1024))} KB</td>
+                    <td className="p-2 text-right"><Btn kucuk ghost onClick={() => void bulutGeriYukle(y.gun, yedekZamani(y.gun, y.tarih))}>Geri Yükle</Btn></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {cakismaListe.length > 0 && (
+          <div className="mt-4">
+            <h4 className="mb-1 text-xs font-semibold uppercase text-slate-400">🔀 Çakışmada saklanan yerel kopyalar</h4>
+            <table className="w-full text-[13px]">
+              <tbody>
+                {cakismaListe.map((c) => (
+                  <tr key={c.id} className="border-b border-slate-100">
+                    <td className="p-2">{c.tarih}</td>
+                    <td className="p-2 text-right">
+                      <Btn kucuk ghost onClick={() => indir(`cakisma-${c.id.replace(/[:.]/g, "-")}.json`, JSON.stringify(c.veri, null, 2), "application/json")}><Download size={13} className="mr-1 inline" /> İndir</Btn>{" "}
+                      <Btn kucuk ghost onClick={() => {
+                        if (!confirm(`${c.tarih} tarihli kopyaya geri dönülsün mü? Şu anki veri önce indirilecek.`)) return;
+                        yedekIndir(); replaceAll(c.veri); alert("Geri yüklendi ✅");
+                      }}>Geri Yükle</Btn>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
 
       <Card>

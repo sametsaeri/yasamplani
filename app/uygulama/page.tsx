@@ -15,7 +15,8 @@ import { ayToplam, defterOzet } from "../../lib/finance";
 import { buAy, bugun, para, trh } from "../../lib/format";
 import { cikis, giris, hatirlanan, kullaniciAd, kullanicilariYukle, otomatikGiris, oturum, parolaHatirla, unut, veriAnahtari } from "../../lib/auth";
 import { cloudMe, cloudGiris, cloudCikis, girisHatasiSec, apiTokenAl } from "../../lib/api";
-import { otoYedekle } from "../../lib/yedek";
+import { otoYedekle, gunAnahtari } from "../../lib/yedek";
+import { pcYedekYaz } from "../../lib/pcYedek";
 import { diskYedekYaz, diskGunlukYedekYaz } from "../../lib/elektron";
 import { cloudGunlukYedekKaydet } from "../../lib/api";
 import { Btn, Card, KullaniciPaneli, Stat, yakinlastirmaBaslat } from "../../components/ui";
@@ -460,6 +461,8 @@ function Uygulama({ eposta, onCikis }: { eposta: string; onCikis: () => void }) 
         void diskGunlukYedekYaz(r.gunlukMetin, r.gunlukId);
         void cloudGunlukYedekKaydet(r.gunlukId, r.gunlukMetin);
       }
+      // Web: kullanicinin sectigi PC klasorune de yaz (izin yoksa sessizce atlar)
+      if (r.yazildi || r.gunlukYazildi) void pcYedekYaz(NS, r.metin || r.gunlukMetin, gunAnahtari());
     } catch {
       /* yedek hatasi uygulamayi durdurmaz */
     }
