@@ -19,6 +19,7 @@ import { otoYedekle } from "../../lib/yedek";
 import { diskYedekYaz } from "../../lib/elektron";
 import { Btn, Card, KullaniciPaneli, Stat, yakinlastirmaBaslat } from "../../components/ui";
 import { bugunkuOdemeler, kalanEtiket, TUR_EMOJI, TUR_ETIKET, yaklasanOdemeler } from "../../lib/hatirlatici";
+import type { Odeme } from "../../lib/hatirlatici";
 
 const BASLIK: Record<View, [string, string]> = {
   panel: ["Genel Bakış", "Bugünün özeti."],

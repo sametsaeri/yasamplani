@@ -23,6 +23,8 @@ import {
 } from "lucide-react";
 import type { Ledger } from "../lib/store";
 import { pwaKurulumKullan } from "./PwaKayit";
+import { BildirimMerkezi } from "./BildirimMerkezi";
+import type { Odeme } from "../lib/hatirlatici";
 
 export type View =
   | "panel"
@@ -102,7 +104,9 @@ export default function Sidebar({
   onAra,
   panel,
   genis,
-  setGenis
+  setGenis,
+  bildirimler,
+  onBildirimeTik
 }: {
   view: View;
   setView: (v: View) => void;
@@ -114,6 +118,9 @@ export default function Sidebar({
   /** Sidebar açık (geniş) / kapalı (dar) durumu — üst bileşen kontrol eder. */
   genis: boolean;
   setGenis: (v: boolean) => void;
+  /** Yaklaşan ödemeler (bildirim merkezi). */
+  bildirimler?: Odeme[];
+  onBildirimeTik?: (o: Odeme) => void;
 }) {
   const [acikGrup, setAcikGrup] = useState<string | null>(null);
   const [mobilAcik, setMobilAcik] = useState(false);
@@ -268,6 +275,9 @@ export default function Sidebar({
 
         {dugme("asistan", "Asistan", dar)}
         {dugme("yardim", "Yardım", dar)}
+        {bildirimler && bildirimler.length > 0 && (
+          <BildirimMerkezi odemeler={bildirimler} onSec={(o) => onBildirimeTik?.(o)} />
+        )}
       </nav>
 
       {/* alt: PWA kur + daralt/genişlet */}
