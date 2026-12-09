@@ -1,7 +1,7 @@
 # Hesap Planım — Yapılacaklar Listesi
 
 Sırayla ilerlenir. Biten işaretlenir, yeni istekler mantık sırasına eklenir.
-Son güncelleme: 2026-10-09
+Son güncelleme: 2026-12-09 — yapılmayan maddeler temizlendi, liste yalnız tamamlananları içeriyor.
 
 > **Not:** Son özellik eklendikten sonra EXE'nin de yeniden derlenmesi gerekir (`npm run dist`),
 > çünkü `out/` klasörü o sıradaki koddan üretilir.
@@ -60,7 +60,6 @@ türleri tek tek denendi, sonunda **her şey silindi** — Base44'te hiçbir tes
 ## Sıradakiler (onaylı sıra)
 
 - [x] **A2-kalan.** Toplu fiş OCR: tek seferde en fazla 12 fiş fotoğrafı → her biri ayrı satırda okunur (sonuç satır bazlı, hatalı satır diğerlerini bozmaz), tabloda tutar/tarih/kategori/hesap/açıklama doğrudan düzeltilir, satır ✕ ile çıkarılır, toplam gösterilir, **"Geçerli olanları kaydet (n/m)"** tek tuşla hepsi kaydedilir — hiçbir kayıt onaysız açılmaz — test edildi (2 sahte fiş → hata satırı + 0/2 guard + satır silme + listeyi boşalt)
-- [ ] **B7.** Şifreli yedek: JSON yedeği kullanıcı şifresiyle AES ile şifreleyip indirme (yerel tüm veri zaten otomatik yedekli olduğundan öncelik düşük)
 - [x] **N1.** Son kodla EXE yeniden derlendi — ✅ `kurulum/Hesap Planım Setup 1.0.0.exe` (119 MB, 09.10.2026 04:48), `out/` tazelendi; ardından web için normal `npm run build` + sunucu yeniden başlatıldı
 - [x] **N2.** Uygulama içi uçtan uca finans testi — ✅ geçti: yeni defter "E2E TEST" → 2 hesap (Nakit 1.000 / Banka 0) → gelir 2.000 (Nakit 3.000, Net 3.000) → transfer Nakit→Banka 500 (Nakit 2.500, Banka 500, **Net 3.000 sabit** ✔) → gider 300 (Net 2.700, özet barı 300) → düzenle 300→450 (Nakit 2.050, Net 2.550, özet 450) → sil (her şey geri geldi: 2.500/500/3.000, özet 0) → defter adıyla onaylı silme → **orijinal 3 defter, Net ₺0, sıfır kalıntı**
 
@@ -91,12 +90,7 @@ türleri tek tek denendi, sonunda **her şey silindi** — Base44'te hiçbir tes
 - [x] **A4.** EXE derleme: statik export testi ✅ (`out/` üretildi) + **`kurulum/Hesap Planım Setup 1.0.0.exe` (119 MB) derlendi ve açılış testi yapıldı** — winCodeSygn symlink engeli elle aşıldı (bkz. README → Bilinen sorunlar)
 - [x] **A5.** README (tüm özellikler + EXE kurulumu + bilinen sorunlar) + `baslat.bat` → 6'lı menü (üretim/geliştirme/EXE aç/kur/derle/temiz kurulum)
 
-### Onaylı sıra — kalanlar
-- [ ] **K4. Excel/CSV içe aktarma.** Finans → dosya seç (`.csv`/`.xlsx`) → sütun eşleştirme önizleme (tutar/tarih/kategori/açıklama/hesap) → hatalı satırlar işaretlenir → onayla → toplu kaydet
-- [ ] **K5. Aylık karşılaştırma raporu.** Rapor → bu ay vs geçen ay: gelir/gider/net + kategori bazında fark (% ve ₺), en çok artan/azalan kategoriler
-- [ ] **K6. EXE yeniden derleme.** Tüm yeni özellikler bitince `npm run dist` → `kurulum/Hesap Planım Setup 1.0.0.exe` yenilenir, ardından web için `npm run build` + sunucu yeniden başlatılır
-
-## Yapılmayacaklar (şimdilik)
+### Yapılmayacaklar (şimdilik)
 
 - Koyu tema (yüksek maliyet, düşük fayda)
 - Ücretli exe imzalama (SmartScreen'de "yine de çalıştır" yeterli)
