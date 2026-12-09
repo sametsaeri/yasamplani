@@ -135,6 +135,13 @@ export type Journal = {
   /** kullanıcı etiketleri (#iş #aile gibi serbest metin) */
   etiketler?: string[];
 };
+/** Not içindeki Excel benzeri tablo: sütun başlıkları + hücreler (hücre "=…" ile formül tutabilir) */
+export type Tablo = {
+  ad?: string;
+  sutunlar: string[];
+  hucreler: string[][];
+};
+
 export type Note = {
   id: string;
   title: string;
@@ -143,6 +150,8 @@ export type Note = {
   liste?: string;
   /** serbest etiketler */
   etiketler?: string[];
+  /** notun içindeki tablolar (opsiyonel; eski kayıtlarda yoktur) */
+  tablolar?: Tablo[];
   pinned?: boolean;
   /** çöp kutusu: silinen not kaybolmaz, "Silinen Notlar" bölümünde durur */
   silindi?: boolean;

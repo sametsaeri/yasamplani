@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import type { Db, Note, Plan, Task } from "../lib/store";
+import type { Db, Note, Plan, Task, Tablo } from "../lib/store";
 import { bugun, para, trh, uid } from "../lib/format";
 import { kalanEtiket, yaklasanOdemeler } from "../lib/hatirlatici";
-import { Alan, Baslik, Bos, Btn, Card, Cubuk, SilBtn, inp } from "./ui";
+import { Alan, Baslik, Bos, Btn, Card, Cubuk, Modal, SilBtn, inp } from "./ui";
+import { TabloEditor, TabloGorunum } from "./Tablo";
 
 type Props = { db: Db; setDb: (u: (d: Db) => Db) => void };
 const AY_AD = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
@@ -1411,24 +1412,75 @@ export function NotView({ db, setDb }: Props) {
   const [acikNot, setAcikNot] = useState<string | null>(null);
   const [ara, setAra] = useState("");
   const [sadeceSabit, setSadeceSabit] = useState(false);
-  // Google Keep tarzı üç nokta menüsü + kart içi düzenleme
+  // Google Keep tarzı üç nokta menüsü + AYRI EKRANDA (modal) düzenleme
   const [menuNot, setMenuNot] = useState<string | null>(null);
   const [duzenId, setDuzenId] = useState<string | null>(null);
   const [duzenBaslik, setDuzenBaslik] = useState("");
   const [duzenMetin, setDuzenMetin] = useState("");
+  /** Modal içinde düzenlenecek notun tabloları */
+  const [duzenTablolar, setDuzenTablolar] = useState<Tablo[]>([]);
+  const [duzenListe, setDuzenListe] = useState<string>(VARSAYILAN);
+  /** Yeni not için birikecek tablolar */
+  const [taslakTablolar, setTaslakTablolar] = useState<Tablo[]>([]);
+  const [modalOnizleme, setModalOnizleme] = useState(false);
+  const modalRef = useRef<HTMLTextAreaElement | null>(null);
 
+  /** Yeni nota eklenecek boş tablo (3 sütun × 3 satır) */
+  const bosTablo = (): Tablo => ({
+    sutunlar: ["Kalem", "Tutar", "Not"],
+    hucreler: [["", "", ""], ["", "", ""], ["", "", ""]]
+  });
+  /** Tabloları derin kopyala (dizi referansı kırılsın) */
+  const tabloKopya = (t?: Tablo[]): Tablo[] => JSON.parse(JSON.stringify(t || []));
+
+  const modalBicimle = (on: string, kap: string) => {
+    const el = modalRef.current;
+    if (!el) return;
+    const s = el.selectionStart, b = el.selectionEnd;
+    const secili = duzenMetin.slice(s, b) || "metin";
+    setDuzenMetin(duzenMetin.slice(0, s) + on + secili + kap + duzenMetin.slice(b));
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(s + on.length, s + on.length + secili.length);
+    });
+  };
+
+  /** Notu ayrı ekranda (modal) düzenlemede aç */
   const duzenleAc = (n: Note) => {
     setDuzenId(n.id);
     setDuzenBaslik(n.title);
     setDuzenMetin(n.text);
+    setDuzenTablolar(tabloKopya(n.tablolar));
+    setDuzenListe(listeAd(n));
+    setModalOnizleme(false);
     setMenuNot(null);
+    setAcikNot(n.id);
   };
+  const modalKapat = () => {
+    setDuzenId(null);
+    setAcikNot(null);
+  };
+  // Modal açıkken Esc ile kapat
+  useEffect(() => {
+    if (!duzenId) return;
+    const tus = (e: KeyboardEvent) => {
+      if (e.key === "Escape") modalKapat();
+    };
+    window.addEventListener("keydown", tus);
+    return () => window.removeEventListener("keydown", tus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [duzenId]);
   const duzenleKaydet = () => {
     if (!duzenId) return;
     const t = duzenMetin.trim() || duzenBaslik.trim();
     if (!t) return;
-    duzenle(duzenId, { title: duzenBaslik || t.slice(0, 40), text: duzenMetin.trim() || duzenBaslik });
-    setDuzenId(null);
+    duzenle(duzenId, {
+      title: duzenBaslik || t.slice(0, 40),
+      text: duzenMetin.trim() || duzenBaslik,
+      liste: duzenListe === VARSAYILAN ? undefined : duzenListe,
+      tablolar: duzenTablolar.length ? duzenTablolar : undefined
+    });
+    modalKapat();
   };
   const notKopyala = (n: Note) => {
     setDb((d) => ({
@@ -1480,15 +1532,21 @@ export function NotView({ db, setDb }: Props) {
 
   const kaydet = () => {
     const t = metin.trim() || baslik.trim();
-    if (!t) return;
+    if (!t && !taslakTablolar.length) return;
     setDb((d) => ({
       ...d,
       notes: [
-        { id: uid(), title: baslik || t.slice(0, 40), text: metin.trim() || baslik, liste: aktifListe === VARSAYILAN ? undefined : aktifListe },
+        {
+          id: uid(),
+          title: baslik || t.slice(0, 40) || "Tablo",
+          text: metin.trim() || baslik,
+          liste: aktifListe === VARSAYILAN ? undefined : aktifListe,
+          tablolar: taslakTablolar.length ? taslakTablolar : undefined
+        },
         ...d.notes
       ]
     }));
-    setMetin(""); setBaslik("");
+    setMetin(""); setBaslik(""); setTaslakTablolar([]);
   };
 
   const duzenle = (id: string, yama: Partial<Note>) =>
@@ -1639,11 +1697,30 @@ export function NotView({ db, setDb }: Props) {
             />
           )}
         </div>
+        {/* TASIYICI TABLOLAR (yeni not) */}
+        {taslakTablolar.map((t, i) => (
+          <TabloEditor
+            key={i}
+            tablo={t}
+            degistir={(yeni) => setTaslakTablolar((eski) => eski.map((x, j) => (j === i ? yeni : x)))}
+            sil={() => setTaslakTablolar((eski) => eski.filter((_, j) => j !== i))}
+          />
+        ))}
+
         <div className="mt-2 flex flex-wrap gap-2">
           <Btn onClick={kaydet}>Kaydet</Btn>
-          <Btn ghost onClick={() => { setMetin(""); setBaslik(""); }}>Temizle</Btn>
+          <Btn ghost onClick={() => setTaslakTablolar((eski) => [...eski, bosTablo()])}>
+            📊 Tablo ekle
+          </Btn>
+          <Btn ghost onClick={() => { setMetin(""); setBaslik(""); setTaslakTablolar([]); }}>Temizle</Btn>
           <span className="self-center text-[11px] text-slate-400">Ctrl+Enter ile hızlı kaydet</span>
         </div>
+        {taslakTablolar.length > 0 && (
+          <p className="mt-2 text-[11px] text-slate-500">
+            Tablolar notla birlikte kaydedilir; formüller (ör. <code className="rounded bg-slate-100 px-1">=TOPLA(A1:A3)</code>)
+            hücrede anında hesaplanır.
+          </p>
+        )}
       </Card>
 
       {/* NOTLAR */}
@@ -1686,9 +1763,9 @@ export function NotView({ db, setDb }: Props) {
                   <div className="absolute right-2 top-9 z-30 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
                     {[
                       { e: n.pinned ? "★ Sabitlemeyi kaldır" : "📌 Başa sabitle", f: () => { duzenle(n.id, { pinned: !n.pinned }); setMenuNot(null); } },
-                      { e: "✏️ Düzenle", f: () => duzenleAc(n) },
+                      { e: "✏️ Düzenle (ayrı ekran)", f: () => duzenleAc(n) },
                       { e: "📋 Kopyala", f: () => notKopyala(n) },
-                      { e: `📁 Listeyi değiştir (${listeAd(n)})`, f: () => { setDuzenId(n.id); setDuzenBaslik(n.title); setDuzenMetin(n.text); setMenuNot(null); } }
+                      { e: `📁 Listeyi değiştir (${listeAd(n)})`, f: () => duzenleAc(n) }
                     ].map((o) => (
                       <button key={o.e} onClick={o.f}
                         className="block w-full px-3 py-2 text-left text-[13px] text-slate-700 transition hover:bg-slate-50">
@@ -1703,51 +1780,35 @@ export function NotView({ db, setDb }: Props) {
                   </div>
                 )}
 
-                {duzenId === n.id ? (
-                  /* Kart içi düzenleme */
-                  <div className="space-y-2">
-                    <input
-                      className={`${inp} font-semibold`}
-                      value={duzenBaslik}
-                      autoFocus
-                      onChange={(e) => setDuzenBaslik(e.target.value)}
-                      placeholder="Başlık"
-                    />
-                    <textarea
-                      className={`${inp} min-h-[130px] resize-y leading-relaxed ${YAZI_TIPI[yaziTipi]}`}
-                      style={{ fontSize: Math.max(12, yaziBoyu - 2) }}
-                      value={duzenMetin}
-                      onChange={(e) => setDuzenMetin(e.target.value)}
-                    />
-                    <Alan etiket="Liste">
-                      <select className={inp} value={listeAd(n)}
-                        onChange={(e) => duzenle(n.id, { liste: e.target.value === VARSAYILAN ? undefined : e.target.value })}>
-                        {listeler.map((l) => <option key={l} value={l}>{l}</option>)}
-                      </select>
-                    </Alan>
-                    <div className="flex gap-2">
-                      <Btn kucuk onClick={duzenleKaydet}>Kaydet</Btn>
-                      <Btn kucuk ghost onClick={() => setDuzenId(null)}>Vazgeç</Btn>
-                    </div>
+                <>
+                  <div className="mb-1.5 pr-7">
+                    <b className="block break-words text-[14px] leading-snug">{n.title}</b>
                   </div>
-                ) : (
-                  <>
-                    <div className="mb-1.5 pr-7">
-                      <b className="block break-words text-[14px] leading-snug">{n.title}</b>
-                    </div>
-                    <div
-                      className={`min-h-[60px] flex-1 whitespace-pre-wrap text-[13px] leading-relaxed text-slate-600 ${YAZI_TIPI[yaziTipi]}`}
-                      style={{ fontSize: Math.max(12, yaziBoyu - 2) }}
-                      dangerouslySetInnerHTML={{ __html: onizleHtml(n.text) }}
-                    />
-                    <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-slate-100 pt-2">
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">📁 {listeAd(n)}</span>
-                      {(n.etiketler || []).map((e) => (
-                        <span key={e} className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">#{e}</span>
-                      ))}
-                    </div>
-                  </>
-                )}
+                  <div
+                    className={`min-h-[60px] flex-1 whitespace-pre-wrap text-[13px] leading-relaxed text-slate-600 ${YAZI_TIPI[yaziTipi]}`}
+                    style={{ fontSize: Math.max(12, yaziBoyu - 2) }}
+                    dangerouslySetInnerHTML={{ __html: onizleHtml(n.text) }}
+                  />
+                  {(n.tablolar || []).map((t, i) => (
+                    <TabloGorunum key={i} tablo={t} />
+                  ))}
+                  <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-slate-100 pt-2">
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">📁 {listeAd(n)}</span>
+                    {(n.etiketler || []).map((e) => (
+                      <span key={e} className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">#{e}</span>
+                    ))}
+                    {!!n.tablolar?.length && (
+                      <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-700">
+                        📊 {n.tablolar.length} tablo
+                      </span>
+                    )}
+                  </div>
+                  {/* Her kartta görünür düzenle / sil */}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Btn kucuk ghost onClick={() => duzenleAc(n)}>✏️ Düzenle</Btn>
+                    <Btn kucuk tehlike onClick={() => notaCop(n.id)}>🗑 Sil</Btn>
+                  </div>
+                </>
               </div>
             ))}
           </div>
@@ -1788,6 +1849,111 @@ export function NotView({ db, setDb }: Props) {
 
         <div className="text-xs text-slate-400">Not: "Sil" notu çöpe taşır (kaybolmaz). Kalıcı silme yalnızca çöp bölümünden yapılır.</div>
       </Card>
+
+      {/* ✏️ AYRI EKRANDA (MODAL) DÜZENLEME */}
+      <Modal
+        acik={!!duzenId}
+        kapat={modalKapat}
+        baslik="✏️ Notu Düzenle"
+        genis
+        sag={
+          <div className="flex gap-2">
+            <Btn kucuk ghost onClick={modalKapat}>Vazgeç</Btn>
+            <Btn kucuk onClick={duzenleKaydet}>Kaydet</Btn>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_220px]">
+            <Alan etiket="Başlık">
+              <input
+                className={inp}
+                value={duzenBaslik}
+                autoFocus
+                onChange={(e) => setDuzenBaslik(e.target.value)}
+                placeholder="Not başlığı"
+              />
+            </Alan>
+            <Alan etiket="Liste">
+              <select className={inp} value={duzenListe} onChange={(e) => setDuzenListe(e.target.value)}>
+                {listeler.map((l) => (
+                  <option key={l} value={l}>{l}</option>
+                ))}
+              </select>
+            </Alan>
+          </div>
+
+          <YaziAracCubugu
+            yaziTipi={yaziTipi} setYaziTipi={setYaziTipi}
+            yaziBoyu={yaziBoyu} setYaziBoyu={setYaziBoyu}
+            bicimle={modalBicimle} onizleme={modalOnizleme} setOnizleme={setModalOnizleme}
+            alanRef={modalRef}
+          />
+
+          {modalOnizleme ? (
+            <div
+              className={`min-h-[220px] rounded-[9px] border border-slate-200 bg-white p-4 leading-relaxed ${YAZI_TIPI[yaziTipi]}`}
+              style={{ fontSize: yaziBoyu }}
+              dangerouslySetInnerHTML={{ __html: onizleHtml(duzenMetin) || '<span style="color:#cbd5e1">Önizle için yazı gir…</span>' }}
+            />
+          ) : (
+            <textarea
+              ref={modalRef}
+              className={`${inp} min-h-[220px] resize-y leading-relaxed ${YAZI_TIPI[yaziTipi]}`}
+              style={{ fontSize: yaziBoyu }}
+              value={duzenMetin}
+              onChange={(e) => setDuzenMetin(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) duzenleKaydet(); }}
+              placeholder={"Notu düzenle…\n\nBiçimlendirme: **kalın**, *italik*, _altı çizili_, `kod`, # başlık, - liste satırı"}
+            />
+          )}
+
+          {/* Tablolar */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+              <b className="text-[13px] text-slate-700">📊 Tablolar</b>
+              <Btn kucuk ghost onClick={() => setDuzenTablolar((eski) => [...eski, bosTablo()])}>
+                <Plus size={13} className="mr-1 inline" /> Tablo ekle
+              </Btn>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Satır/sütun ekleyip formül yazabilirsin: <code className="rounded bg-white px-1">=TOPLA(A1:A5)</code>,{" "}
+              <code className="rounded bg-white px-1">=B2*C2</code>,{" "}
+              <code className="rounded bg-white px-1">=EĞER(C2&gt;=100;&quot;uygun&quot;;&quot;pahalı&quot;)</code>
+            </p>
+            {duzenTablolar.length === 0 && (
+              <p className="mt-2 text-[11px] text-slate-400">Henüz tablo yok. "Tablo ekle" ile Excel benzeri bir ızgara oluştur.</p>
+            )}
+          </div>
+
+          {duzenTablolar.map((t, i) => (
+            <TabloEditor
+              key={i}
+              tablo={t}
+              degistir={(yeni) => setDuzenTablolar((eski) => eski.map((x, j) => (j === i ? yeni : x)))}
+              sil={() => setDuzenTablolar((eski) => eski.filter((_, j) => j !== i))}
+            />
+          ))}
+
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+            <Btn onClick={duzenleKaydet}>💾 Kaydet</Btn>
+            <Btn ghost onClick={modalKapat}>Vazgeç</Btn>
+            <Btn
+              tehlike
+              className="ml-auto"
+              onClick={() => {
+                const n = db.notes.find((x) => x.id === duzenId);
+                if (!n) return;
+                modalKapat();
+                notaCop(n.id);
+              }}
+            >
+              🗑 Notu sil
+            </Btn>
+            <span className="w-full text-[11px] text-slate-400">Ctrl+Enter ile kaydet · Esc ile vazgeç</span>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
