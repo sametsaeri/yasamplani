@@ -184,3 +184,68 @@ textarea:focus-visible {
     background: #fff;
   }
 }
+
+/* ---------- Zengin metin (Word benzeri editör) içerik stilleri ---------- */
+.zengin-yazi img,
+.zengin-ic img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 4px 0;
+  vertical-align: middle;
+}
+.zengin-yazi p,
+.zengin-ic p {
+  margin: 0 0 6px;
+}
+.zengin-yazi h1, .zengin-ic h1 { font-size: 1.5em; font-weight: 700; margin: 10px 0 6px; }
+.zengin-yazi h2, .zengin-ic h2 { font-size: 1.25em; font-weight: 700; margin: 8px 0 5px; }
+.zengin-yazi h3, .zengin-ic h3 { font-size: 1.08em; font-weight: 700; margin: 6px 0 4px; }
+.zengin-yazi h4, .zengin-yazi h5, .zengin-yazi h6,
+.zengin-ic h4, .zengin-ic h5, .zengin-ic h6 { font-weight: 700; margin: 6px 0 4px; }
+.zengin-yazi ul, .zengin-yazi ol,
+.zengin-ic ul, .zengin-ic ol { margin: 4px 0 8px; padding-left: 22px; }
+.zengin-yazi li, .zengin-ic li { margin: 2px 0; }
+.zengin-yazi ul li, .zengin-ic ul li { list-style: disc; }
+.zengin-yazi ol li, .zengin-ic ol li { list-style: decimal; }
+.zengin-yazi blockquote, .zengin-ic blockquote {
+  border-left: 3px solid #cbd5e1;
+  margin: 6px 0;
+  padding-left: 12px;
+  color: #475569;
+}
+.zengin-yazi code, .zengin-ic code {
+  background: #f1f5f9;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.92em;
+}
+.zengin-yazi pre, .zengin-ic pre {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+.zengin-yazi table, .zengin-ic table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 6px 0;
+  font-size: 0.92em;
+}
+.zengin-yazi th, .zengin-yazi td,
+.zengin-ic th, .zengin-ic td {
+  border: 1px solid #cbd5e1;
+  padding: 4px 8px;
+  text-align: left;
+}
+.zengin-yazi th, .zengin-ic th { background: #f1f5f9; font-weight: 600; }
+.zengin-yazi a, .zengin-ic a { color: #4f46e5; text-decoration: underline; }
+.zengin-yazi hr, .zengin-ic hr { border: 0; border-top: 1px solid #e2e8f0; margin: 10px 0; }
+.zengin-yazi > div:empty::before {
+  content: attr(data-ph);
+  color: #94a3b8;
+  pointer-events: none;
+}

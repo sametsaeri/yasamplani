@@ -2,11 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import type { Db, Note, Plan, Task, Tablo } from "../lib/store";
+import type { Db, Note, NotEki, Plan, Task, Tablo } from "../lib/store";
 import { bugun, para, trh, uid } from "../lib/format";
 import { kalanEtiket, yaklasanOdemeler } from "../lib/hatirlatici";
 import { Alan, Baslik, Bos, Btn, Card, Cubuk, Modal, SilBtn, inp } from "./ui";
 import { TabloEditor, TabloGorunum } from "./Tablo";
+import { tabloGosterim } from "../lib/tablo";
+import { ZenginEditor, EmojiSecici } from "./ZenginEditor";
+import {
+  boyutFmt, bosHtmlMi, duzMetin, gorselVeri, htmlIndir, htmlMi, pdfYazdir, temizHtml, txtIndir, wordIndir
+} from "../lib/zengin";
 
 type Props = { db: Db; setDb: (u: (d: Db) => Db) => void };
 const AY_AD = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
@@ -49,39 +54,40 @@ function PlanSatir({
   );
 }
 
-/** Ortak yazı biçimi araç çubuğu (günlük + notlar) */
-function YaziAracCubugu({
-  yaziTipi, setYaziTipi, yaziBoyu, setYaziBoyu, bicimle, onizleme, setOnizleme, alanRef
-}: {
-  yaziTipi: "sans" | "serif" | "mono";
-  setYaziTipi: (v: "sans" | "serif" | "mono") => void;
-  yaziBoyu: number;
-  setYaziBoyu: (v: number) => void;
-  bicimle: (on: string, kap: string) => void;
-  onizleme: boolean;
-  setOnizleme: (v: boolean) => void;
-  alanRef: React.RefObject<HTMLTextAreaElement>;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2">
-      <span className="mr-1 text-[11px] font-medium text-slate-500">Yazı stili:</span>
-      <Btn kucuk ghost={yaziTipi !== "sans"} onClick={() => setYaziTipi("sans")} title="Sans">Sans</Btn>
-      <Btn kucuk ghost={yaziTipi !== "serif"} onClick={() => setYaziTipi("serif")} title="Serif (kitap)">Serif</Btn>
-      <Btn kucuk ghost={yaziTipi !== "mono"} onClick={() => setYaziTipi("mono")} title="Mono">Mono</Btn>
-      <span className="mx-1 h-5 w-px bg-slate-300" />
-      <Btn kucuk ghost onClick={() => bicimle("**", "**")} title="Kalın (Ctrl+B)"><b>K</b></Btn>
-      <Btn kucuk ghost onClick={() => bicimle("*", "*")} title="İtalik (Ctrl+I)"><i>I</i></Btn>
-      <Btn kucuk ghost onClick={() => bicimle("_", "_")} title="Altı çizili (Ctrl+U)"><u>U</u></Btn>
-      <Btn kucuk ghost onClick={() => bicimle("`", "`")} title="Kod">{"<>"}</Btn>
-      <span className="mx-1 h-5 w-px bg-slate-300" />
-      <span className="text-[11px] text-slate-500">Boyut:</span>
-      <Btn kucuk ghost onClick={() => setYaziBoyu(Math.max(12, yaziBoyu - 2))} title="Küçült">A−</Btn>
-      <span className="w-9 text-center text-[11px] font-medium text-slate-600">{yaziBoyu}px</span>
-      <Btn kucuk ghost onClick={() => setYaziBoyu(Math.min(30, yaziBoyu + 2))} title="Büyüt">A+</Btn>
-      <span className="mx-1 h-5 w-px bg-slate-300" />
-      <Btn kucuk ghost={!onizleme} onClick={() => setOnizleme(!onizleme)}>{onizleme ? "✏️ Düzenle" : "👁 Önizle"}</Btn>
-    </div>
-  );
+/**
+ * Not metnini kart/önizleme HTML'ine çevirir:
+ *  - zengin HTML ise (yeni kayıtlar) güvenli biçimde temizler
+ *  - eski markdown metni ise (geçmiş kayıtlar) biçimlendiriciye sokar
+ */
+export function notHtml(s: string): string {
+  return htmlMi(s) ? temizHtml(s) : onizleHtml(s || "");
+}
+
+/** Tabloyu çıktı (Word/PDF/HTML/TXT) için gerçek HTML tabloya çevirir; formüller hesaplanmış değeriyle yazılır */
+function tabloHtml(t: Tablo): string {
+  const goz = (v: string) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const satirlar = tabloGosterim(t);
+  const bas = t.sutunlar.map((s) => `<th>${goz(s)}</th>`).join("");
+  const gov = satirlar.map((r) => `<tr>${r.map((h) => `<td>${goz(h)}</td>`).join("")}</tr>`).join("");
+  return `<table><thead><tr>${bas}</tr></thead><tbody>${gov}</tbody></table>`;
+}
+
+/** Notun dışa aktarılacak tam HTML'i: metin + tablolar */
+export function notCiktiHtml(n: Note): string {
+  return notHtml(n.text) + (n.tablolar || []).map(tabloHtml).join("");
+}
+
+/** Hızlı konu önerileri — nota tek tıkla konu (liste) seçimi */
+export const KONU_ONERILERI = ["Finans", "Ev işleri", "Sağlık", "İş", "Eğitim", "Kişisel", "Alışveriş", "Fikirler"];
+
+/** Dosyayı data-URL'e çevirir (görsel olmayan ekler için) */
+function dosyaDataUrl(f: File): Promise<string> {
+  return new Promise((coz, hata) => {
+    const r = new FileReader();
+    r.onerror = () => hata(new Error("Dosya okunamadı."));
+    r.onload = () => coz(String(r.result || ""));
+    r.readAsDataURL(f);
+  });
 }
 
 /** Markdown benzeri basit biçimlendirme önizlemesi (günlük + notlar) */
@@ -940,8 +946,14 @@ export function GorevView({ db, setDb }: Props) {
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_150px_150px_auto]">
         <Alan etiket="Yeni görev">
-          <input className={inp} value={metin} onChange={(e) => setMetin(e.target.value)} placeholder="örn: Faturaları öde"
-            onKeyDown={(e) => { if (e.key === "Enter") { if (acik) gorevGuncelle(); else ekle(); } }} />
+          <div className="flex items-center gap-1.5">
+            <input className={`${inp} min-w-0 flex-1`} value={metin} onChange={(e) => setMetin(e.target.value)} placeholder="örn: Faturaları öde"
+              onKeyDown={(e) => { if (e.key === "Enter") { if (acik) gorevGuncelle(); else ekle(); } }} />
+            <EmojiSecici
+              onSec={(e) => setMetin((m) => m + e)}
+              baslik="Göreve emoji / sembol ekle"
+            />
+          </div>
         </Alan>
         <Alan etiket="Tarih (takvim)">
           <input type="date" className={inp} value={tarih} onChange={(e) => setTarih(e.target.value)} />
@@ -1027,8 +1039,14 @@ export function GorevView({ db, setDb }: Props) {
           {acik === t.id ? (
             <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
               <span className="mb-1 block text-xs font-medium text-slate-500">Açıklama</span>
-              <textarea className={`${inp} min-h-[60px] bg-white`} value={t.aciklama || ""} placeholder="Görevle ilgili notlar…"
-                onChange={(e) => guncelle(t.id, { aciklama: e.target.value })} />
+              <ZenginEditor
+                deger={t.aciklama || ""}
+                degistir={(v) => guncelle(t.id, { aciklama: v })}
+                minH={110}
+                yaziBoyu={14}
+                placeholder="Görevle ilgili notlar… (biçimlendir, görsel ekle, emoji koy)"
+                ipucu="Word'den yapıştırdığın metin otomatik temizlenir."
+              />
               <span className="mb-1 mt-3 block text-xs font-medium text-slate-500">Tarih (takvim)</span>
               <input
                 type="date" className={inp} value={t.tarih || ""}
@@ -1188,11 +1206,10 @@ export function GunlukView({ db, setDb }: Props) {
   const [ara, setAra] = useState("");
   const [etiketler, setEtiketler] = useState<string[]>([]);
   const [yeniEtiket, setYeniEtiket] = useState("");
-  const [yaziTipi, setYaziTipi] = useState<"sans" | "serif" | "mono">("sans");
+  const [yaziTipi, setYaziTipi] = useState<string>("sans");
   const [yaziBoyu, setYaziBoyu] = useState(16);
   const [onizleme, setOnizleme] = useState(false);
   const [etiketFiltre, setEtiketFiltre] = useState("");
-  const alanRef = useRef<HTMLTextAreaElement | null>(null);
 
 
   const etiketEkle = () => {
@@ -1202,21 +1219,8 @@ export function GunlukView({ db, setDb }: Props) {
     setYeniEtiket("");
   };
 
-  /** Araç çubuğu: seçili metni işaretle */
-  const bicimle = (on: string, kap: string) => {
-    const el = alanRef.current;
-    if (!el) return;
-    const s = el.selectionStart, b = el.selectionEnd;
-    const secili = metin.slice(s, b) || "metin";
-    setMetin(metin.slice(0, s) + on + secili + kap + metin.slice(b));
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(s + on.length, s + on.length + secili.length);
-    });
-  };
-
   const kaydet = () => {
-    if (!metin.trim()) return alert("Yazı gir.");
+    if (bosHtmlMi(metin)) return alert("Yazı gir.");
     setDb((d) => ({
       ...d,
       journal: [...d.journal, {
@@ -1239,7 +1243,7 @@ export function GunlukView({ db, setDb }: Props) {
   const liste = [...db.journal]
     .reverse()
     .filter((j) => (etiketFiltre ? (j.etiketler || []).includes(etiketFiltre) : true))
-    .filter((j) => !a || (j.title + " " + j.text + " " + (j.etiketler || []).join(" ")).toLocaleLowerCase("tr").includes(a));
+    .filter((j) => !a || (j.title + " " + duzMetin(j.text) + " " + (j.etiketler || []).join(" ")).toLocaleLowerCase("tr").includes(a));
 
 
   return (
@@ -1315,37 +1319,23 @@ export function GunlukView({ db, setDb }: Props) {
             </div>
           </div>
 
-          {/* Yazı stili araç çubuğu */}
+          {/* Word benzeri zengin editör: biçimlendirme, görsel, emoji */}
           <div className="mt-3">
-            <YaziAracCubugu
-              yaziTipi={yaziTipi} setYaziTipi={setYaziTipi}
-              yaziBoyu={yaziBoyu} setYaziBoyu={setYaziBoyu}
-              bicimle={bicimle} onizleme={onizleme} setOnizleme={setOnizleme}
-              alanRef={alanRef}
+            <ZenginEditor
+              deger={metin}
+              degistir={setMetin}
+              yaziTipi={yaziTipi}
+              setYaziTipi={setYaziTipi}
+              yaziBoyu={yaziBoyu}
+              setYaziBoyu={setYaziBoyu}
+              onizleme={onizleme}
+              setOnizleme={setOnizleme}
+              onizle={notHtml}
+              minH={340}
+              placeholder="Bugün neler oldu? Serbestçe yaz…"
+              ipucu="Biçimlendir, görsel ekle, emoji koy — Word/Excel gerekmez. Ctrl+Enter ile kaydet."
             />
           </div>
-
-          <div className="mt-2">
-            {onizleme ? (
-              <div
-                className={`min-h-[340px] rounded-[9px] border border-slate-200 bg-white p-4 leading-relaxed ${YAZI_TIPI[yaziTipi]}`}
-                style={{ fontSize: yaziBoyu }}
-                dangerouslySetInnerHTML={{ __html: onizleHtml(metin) || '<span style="color:#cbd5e1">Önizle için yazı gir…</span>' }}
-              />
-            ) : (
-              <textarea
-                ref={alanRef}
-                className={`${inp} min-h-[340px] resize-y leading-relaxed ${YAZI_TIPI[yaziTipi]}`}
-                style={{ fontSize: yaziBoyu }}
-                value={metin}
-                onChange={(e) => setMetin(e.target.value)}
-                placeholder={"Bugün neler oldu? Serbestçe yaz…\n\nBiçimlendirme: **kalın**, *italik*, _altı çizili_, `kod`, # başlık, - liste satırı"}
-              />
-            )}
-          </div>
-          <p className="mt-1 text-[11px] text-slate-400">
-            İpucu: **kalın**, *italik*, _altı çizili_, `kod`, # başlık, - liste satırı yazabilirsin — önizlemede biçimli görünür.
-          </p>
 
           <div className="mt-3 flex flex-wrap gap-2">
             <Btn onClick={kaydet}>Kaydet</Btn>
@@ -1384,7 +1374,10 @@ export function GunlukView({ db, setDb }: Props) {
                 ))}
                 <SilBtn onClick={() => { if (confirm("Silinsin mi?")) setDb((d) => ({ ...d, journal: d.journal.filter((x) => x.id !== j.id) })); }} />
               </div>
-              <div className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed">{j.text}</div>
+              <div
+                className={`mt-1 text-[13px] leading-relaxed text-slate-700 zengin-ic ${htmlMi(j.text) ? "" : "whitespace-pre-wrap"}`}
+                dangerouslySetInnerHTML={{ __html: notHtml(j.text) }}
+              />
             </div>
           ))}
           <div className="text-xs text-slate-400">Not: silinen kayıt kalıcı silinir — emin olmadan silme.</div>
@@ -1403,10 +1396,12 @@ export function NotView({ db, setDb }: Props) {
   // Yazma alanı
   const [baslik, setBaslik] = useState("");
   const [metin, setMetin] = useState("");
-  const [yaziTipi, setYaziTipi] = useState<"sans" | "serif" | "mono">("sans");
+  const [yaziTipi, setYaziTipi] = useState<string>("sans");
   const [yaziBoyu, setYaziBoyu] = useState(16);
   const [onizleme, setOnizleme] = useState(false);
-  const alanRef = useRef<HTMLTextAreaElement | null>(null);
+  /** Yeni nota eklenecek dosyalar (görsel/PDF…) */
+  const [taslakEkler, setTaslakEkler] = useState<NotEki[]>([]);
+  const taslakEkGiris = useRef<HTMLInputElement | null>(null);
 
   // Okuma / düzenleme
   const [acikNot, setAcikNot] = useState<string | null>(null);
@@ -1420,10 +1415,12 @@ export function NotView({ db, setDb }: Props) {
   /** Modal içinde düzenlenecek notun tabloları */
   const [duzenTablolar, setDuzenTablolar] = useState<Tablo[]>([]);
   const [duzenListe, setDuzenListe] = useState<string>(VARSAYILAN);
+  /** Düzenlenen notun ekleri */
+  const [duzenEkler, setDuzenEkler] = useState<NotEki[]>([]);
+  const duzenEkGiris = useRef<HTMLInputElement | null>(null);
   /** Yeni not için birikecek tablolar */
   const [taslakTablolar, setTaslakTablolar] = useState<Tablo[]>([]);
   const [modalOnizleme, setModalOnizleme] = useState(false);
-  const modalRef = useRef<HTMLTextAreaElement | null>(null);
 
   /** Yeni nota eklenecek boş tablo (3 sütun × 3 satır) */
   const bosTablo = (): Tablo => ({
@@ -1433,24 +1430,13 @@ export function NotView({ db, setDb }: Props) {
   /** Tabloları derin kopyala (dizi referansı kırılsın) */
   const tabloKopya = (t?: Tablo[]): Tablo[] => JSON.parse(JSON.stringify(t || []));
 
-  const modalBicimle = (on: string, kap: string) => {
-    const el = modalRef.current;
-    if (!el) return;
-    const s = el.selectionStart, b = el.selectionEnd;
-    const secili = duzenMetin.slice(s, b) || "metin";
-    setDuzenMetin(duzenMetin.slice(0, s) + on + secili + kap + duzenMetin.slice(b));
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(s + on.length, s + on.length + secili.length);
-    });
-  };
-
   /** Notu ayrı ekranda (modal) düzenlemede aç */
   const duzenleAc = (n: Note) => {
     setDuzenId(n.id);
     setDuzenBaslik(n.title);
     setDuzenMetin(n.text);
     setDuzenTablolar(tabloKopya(n.tablolar));
+    setDuzenEkler([...(n.ekler || [])]);
     setDuzenListe(listeAd(n));
     setModalOnizleme(false);
     setMenuNot(null);
@@ -1472,13 +1458,14 @@ export function NotView({ db, setDb }: Props) {
   }, [duzenId]);
   const duzenleKaydet = () => {
     if (!duzenId) return;
-    const t = duzenMetin.trim() || duzenBaslik.trim();
-    if (!t) return;
+    const bosMetin = bosHtmlMi(duzenMetin);
+    if (bosMetin && !duzenBaslik.trim()) return;
     duzenle(duzenId, {
-      title: duzenBaslik || t.slice(0, 40),
-      text: duzenMetin.trim() || duzenBaslik,
+      title: duzenBaslik || duzMetin(duzenMetin).slice(0, 40) || "Not",
+      text: bosMetin ? duzenBaslik : duzenMetin,
       liste: duzenListe === VARSAYILAN ? undefined : duzenListe,
-      tablolar: duzenTablolar.length ? duzenTablolar : undefined
+      tablolar: duzenTablolar.length ? duzenTablolar : undefined,
+      ekler: duzenEkler.length ? duzenEkler : undefined
     });
     modalKapat();
   };
@@ -1490,6 +1477,54 @@ export function NotView({ db, setDb }: Props) {
     setMenuNot(null);
   };
 
+  /** Dosyayı ek olarak hazırla: görseller küçültülür, aşırsa kullanıcıya haber verilir */
+  const ekOku = async (dosya: File | null | undefined): Promise<NotEki | null> => {
+    if (!dosya) return null;
+    try {
+      const veri = dosya.type.startsWith("image/") ? await gorselVeri(dosya) : await dosyaDataUrl(dosya);
+      if (veri.length > 1_500_000) {
+        alert(`"${dosya.name}" çok büyük (${boyutFmt(dosya.size)}).\nYerel depolama sınırı nedeniyle ~1 MB'ı aşan dosyalar eklenemez.`);
+        return null;
+      }
+      return { ad: dosya.name, tur: dosya.type || "dosya", boyut: dosya.size, veri };
+    } catch (e) {
+      alert((e as Error).message || "Dosya eklenemedi.");
+      return null;
+    }
+  };
+
+  /** Yeni nota dosya ekle (ek seçici tetiklenir) */
+  const taslakEkEkle = async (dosya: File | null | undefined) => {
+    const ek = await ekOku(dosya);
+    if (ek) setTaslakEkler((eski) => [...eski, ek]);
+  };
+
+  /** Düzenleme ekranına dosya ekle */
+  const duzenEkEkle = async (dosya: File | null | undefined) => {
+    const ek = await ekOku(dosya);
+    if (ek) setDuzenEkler((eski) => [...eski, ek]);
+  };
+
+  /** Notu dışa aktar: Word (.doc) / HTML / TXT / PDF */
+  const notIndir = (n: Note, tur: "word" | "html" | "txt" | "pdf") => {
+    const icerik = notCiktiHtml(n);
+    if (tur === "word") wordIndir(n.title, icerik);
+    else if (tur === "html") htmlIndir(n.title, icerik);
+    else if (tur === "txt") txtIndir(n.title, icerik);
+    else pdfYazdir(n.title, icerik);
+    setMenuNot(null);
+  };
+
+  /** Modal ekrandaki GÜNCEL içeriği Note'a çevirir (kaydetmeden dışa aktarma) */
+  const modalNot = (): Note => ({
+    id: duzenId || "taslak",
+    title: duzenBaslik || duzMetin(duzenMetin).slice(0, 40) || "Not",
+    text: bosHtmlMi(duzenMetin) ? duzenBaslik : duzenMetin,
+    liste: duzenListe,
+    tablolar: duzenTablolar,
+    ekler: duzenEkler
+  });
+
   const listeAd = (n: Note) => (n.liste || "").trim() || VARSAYILAN;
   const listeler = useMemo(() => {
     const s = new Set<string>([VARSAYILAN]);
@@ -1498,6 +1533,12 @@ export function NotView({ db, setDb }: Props) {
   }, [db.notes]);
 
   const listeSay = (l: string) => db.notes.filter((n) => !n.silindi && listeAd(n) === l).length;
+
+  /** Seçilebilir konular: kullanıcı listeleri + hızlı konu önerileri */
+  const konular = useMemo(() => {
+    const s = new Set<string>([...listeler, ...KONU_ONERILERI]);
+    return [...s];
+  }, [listeler]);
 
   const listeEkle = () => {
     const ad = yeniListeAd.trim();
@@ -1518,35 +1559,24 @@ export function NotView({ db, setDb }: Props) {
     if (aktifListe === ad) setAktifListe(VARSAYILAN);
   };
 
-  const bicimle = (on: string, kap: string) => {
-    const el = alanRef.current;
-    if (!el) return;
-    const s = el.selectionStart, b = el.selectionEnd;
-    const secili = metin.slice(s, b) || "metin";
-    setMetin(metin.slice(0, s) + on + secili + kap + metin.slice(b));
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(s + on.length, s + on.length + secili.length);
-    });
-  };
-
   const kaydet = () => {
-    const t = metin.trim() || baslik.trim();
-    if (!t && !taslakTablolar.length) return;
+    const icerik = bosHtmlMi(metin) ? "" : metin;
+    if (!icerik && !baslik.trim() && !taslakTablolar.length && !taslakEkler.length) return;
     setDb((d) => ({
       ...d,
       notes: [
         {
           id: uid(),
-          title: baslik || t.slice(0, 40) || "Tablo",
-          text: metin.trim() || baslik,
+          title: baslik || duzMetin(icerik).slice(0, 40) || taslakEkler[0]?.ad || "Not",
+          text: icerik || baslik,
           liste: aktifListe === VARSAYILAN ? undefined : aktifListe,
-          tablolar: taslakTablolar.length ? taslakTablolar : undefined
+          tablolar: taslakTablolar.length ? taslakTablolar : undefined,
+          ekler: taslakEkler.length ? taslakEkler : undefined
         },
         ...d.notes
       ]
     }));
-    setMetin(""); setBaslik(""); setTaslakTablolar([]);
+    setMetin(""); setBaslik(""); setTaslakTablolar([]); setTaslakEkler([]);
   };
 
   const duzenle = (id: string, yama: Partial<Note>) =>
@@ -1558,7 +1588,7 @@ export function NotView({ db, setDb }: Props) {
   const liste = canliNotlar
     .filter((n) => listeAd(n) === aktifListe)
     .filter((n) => (sadeceSabit ? n.pinned : true))
-    .filter((n) => !a || (n.title + " " + n.text + " " + (n.etiketler || []).join(" ")).toLocaleLowerCase("tr").includes(a))
+    .filter((n) => !a || (n.title + " " + duzMetin(n.text) + " " + (n.etiketler || []).join(" ")).toLocaleLowerCase("tr").includes(a))
     .sort((x, y) => Number(!!y.pinned) - Number(!!x.pinned));
 
   /** Notu çöpe taşı (kaybolmaz) */
@@ -1665,36 +1695,86 @@ export function NotView({ db, setDb }: Props) {
                 setAktifListe(e.target.value);
               }}
             >
-              {listeler.map((l) => <option key={l} value={l}>{l}</option>)}
+              {konular.map((l) => <option key={l} value={l}>{l}</option>)}
               <option value="__yeni__">+ Yeni liste oluştur…</option>
             </select>
           </Alan>
         </div>
-        <div className="mt-2">
-          <YaziAracCubugu
-            yaziTipi={yaziTipi} setYaziTipi={setYaziTipi}
-            yaziBoyu={yaziBoyu} setYaziBoyu={setYaziBoyu}
-            bicimle={bicimle} onizleme={onizleme} setOnizleme={setOnizleme}
-            alanRef={alanRef}
+
+        {/* Hızlı konu seçimi — not tek tıkla doğru konuya kaydedilir */}
+        <div className="mt-3">
+          <span className="mb-1 block text-xs font-medium text-slate-500">Konu</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {KONU_ONERILERI.map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setAktifListe(k)}
+                className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                  aktifListe === k
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"
+                }`}
+              >
+                {k}
+              </button>
+            ))}
+            <span className="ml-1 text-[11px] text-slate-400">…veya Listeden seç / yeni konu oluştur</span>
+          </div>
+        </div>
+
+        <div className="mt-3">
+          <ZenginEditor
+            deger={metin}
+            degistir={setMetin}
+            yaziTipi={yaziTipi}
+            setYaziTipi={setYaziTipi}
+            yaziBoyu={yaziBoyu}
+            setYaziBoyu={setYaziBoyu}
+            onizleme={onizleme}
+            setOnizleme={setOnizleme}
+            onizle={notHtml}
+            minH={240}
+            onCtrlEnter={kaydet}
+            placeholder="Notunu yaz… biçimlendir, görsel ekle, tablo ekle"
+            ipucu="Ctrl+Enter ile kaydet · Word/Excel'den yapıştırma otomatik temizlenir"
           />
         </div>
-        <div className="mt-2">
-          {onizleme ? (
-            <div
-              className={`min-h-[240px] rounded-[9px] border border-slate-200 bg-white p-4 leading-relaxed ${YAZI_TIPI[yaziTipi]}`}
-              style={{ fontSize: yaziBoyu }}
-              dangerouslySetInnerHTML={{ __html: onizleHtml(metin) || '<span style="color:#cbd5e1">Önizle için yazı gir…</span>' }}
-            />
+
+        {/* DOSYA EKLERİ */}
+        <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <b className="text-[13px] text-slate-700">📎 Ekler {taslakEkler.length ? `(${taslakEkler.length})` : ""}</b>
+            <Btn kucuk ghost onClick={() => taslakEkGiris.current?.click()}>
+              <Plus size={13} className="mr-1 inline" /> Dosya ekle
+            </Btn>
+          </div>
+          <input
+            ref={taslakEkGiris}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              const dosyalar = Array.from(e.target.files || []);
+              void Promise.all(dosyalar.map(taslakEkEkle));
+              e.target.value = "";
+            }}
+          />
+          {taslakEkler.length === 0 ? (
+            <p className="text-[11px] text-slate-500">
+              Görsel, PDF vb. dosya ekleyebilirsin. Görseller otomatik küçültülür; ayrıca metnin içine 🖼 ile görsel de eklenebilir.
+            </p>
           ) : (
-            <textarea
-              ref={alanRef}
-              className={`${inp} min-h-[240px] resize-y leading-relaxed ${YAZI_TIPI[yaziTipi]}`}
-              style={{ fontSize: yaziBoyu }}
-              value={metin}
-              onChange={(e) => setMetin(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) kaydet(); }}
-              placeholder={"Notunu yaz…\n\nBiçimlendirme: **kalın**, *italik*, _altı çizili_, `kod`, # başlık, - liste satırı\nKaydetmek için Ctrl+Enter"}
-            />
+            <div className="flex flex-wrap gap-1.5">
+              {taslakEkler.map((ek, i) => (
+                <span key={i} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11.5px] text-slate-600">
+                  {ek.tur.startsWith("image/") ? "🖼" : "📄"} {ek.ad}
+                  <span className="text-slate-400">{boyutFmt(ek.boyut)}</span>
+                  <button onClick={() => setTaslakEkler((eski) => eski.filter((_, j) => j !== i))}
+                    className="text-slate-400 hover:text-red-500" title="Eki kaldır">✕</button>
+                </span>
+              ))}
+            </div>
           )}
         </div>
         {/* TASIYICI TABLOLAR (yeni not) */}
@@ -1712,7 +1792,7 @@ export function NotView({ db, setDb }: Props) {
           <Btn ghost onClick={() => setTaslakTablolar((eski) => [...eski, bosTablo()])}>
             📊 Tablo ekle
           </Btn>
-          <Btn ghost onClick={() => { setMetin(""); setBaslik(""); setTaslakTablolar([]); }}>Temizle</Btn>
+          <Btn ghost onClick={() => { setMetin(""); setBaslik(""); setTaslakTablolar([]); setTaslakEkler([]); }}>Temizle</Btn>
           <span className="self-center text-[11px] text-slate-400">Ctrl+Enter ile hızlı kaydet</span>
         </div>
         {taslakTablolar.length > 0 && (
@@ -1773,6 +1853,21 @@ export function NotView({ db, setDb }: Props) {
                       </button>
                     ))}
                     <div className="my-1 border-t border-slate-100" />
+                    <span className="block px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      Dışa aktar
+                    </span>
+                    {([
+                      ["📄 Word (.doc) indir", "word"],
+                      ["🖨 PDF / Yazdır", "pdf"],
+                      ["🌐 HTML indir", "html"],
+                      ["📝 Metin (.txt) indir", "txt"]
+                    ] as const).map(([e, t]) => (
+                      <button key={t} onClick={() => notIndir(n, t)}
+                        className="block w-full px-3 py-1.5 text-left text-[13px] text-slate-700 transition hover:bg-slate-50">
+                        {e}
+                      </button>
+                    ))}
+                    <div className="my-1 border-t border-slate-100" />
                     <button onClick={() => notaCop(n.id)}
                       className="block w-full px-3 py-2 text-left text-[13px] font-medium text-red-600 transition hover:bg-red-50">
                       🗑 Sil (çöpe taşı)
@@ -1785,13 +1880,29 @@ export function NotView({ db, setDb }: Props) {
                     <b className="block break-words text-[14px] leading-snug">{n.title}</b>
                   </div>
                   <div
-                    className={`min-h-[60px] flex-1 whitespace-pre-wrap text-[13px] leading-relaxed text-slate-600 ${YAZI_TIPI[yaziTipi]}`}
+                    className={`min-h-[60px] flex-1 text-[13px] leading-relaxed text-slate-600 zengin-ic ${htmlMi(n.text) ? "" : "whitespace-pre-wrap"} ${YAZI_TIPI[yaziTipi]}`}
                     style={{ fontSize: Math.max(12, yaziBoyu - 2) }}
-                    dangerouslySetInnerHTML={{ __html: onizleHtml(n.text) }}
+                    dangerouslySetInnerHTML={{ __html: notHtml(n.text) }}
                   />
                   {(n.tablolar || []).map((t, i) => (
                     <TabloGorunum key={i} tablo={t} />
                   ))}
+                  {!!n.ekler?.length && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {n.ekler.map((ek, i) => (
+                        <a
+                          key={i}
+                          href={ek.veri}
+                          download={ek.ad}
+                          title={`${ek.ad} · ${boyutFmt(ek.boyut)} — indir`}
+                          className="flex max-w-[190px] items-center gap-1 truncate rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] text-slate-600 transition hover:border-slate-400 hover:bg-white"
+                        >
+                          {ek.tur.startsWith("image/") ? "🖼" : "📄"} {ek.ad}
+                          <span className="shrink-0 text-slate-400">{boyutFmt(ek.boyut)}</span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
                   <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-slate-100 pt-2">
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">📁 {listeAd(n)}</span>
                     {(n.etiketler || []).map((e) => (
@@ -1883,30 +1994,58 @@ export function NotView({ db, setDb }: Props) {
             </Alan>
           </div>
 
-          <YaziAracCubugu
-            yaziTipi={yaziTipi} setYaziTipi={setYaziTipi}
-            yaziBoyu={yaziBoyu} setYaziBoyu={setYaziBoyu}
-            bicimle={modalBicimle} onizleme={modalOnizleme} setOnizleme={setModalOnizleme}
-            alanRef={modalRef}
+          <ZenginEditor
+            deger={duzenMetin}
+            degistir={setDuzenMetin}
+            yaziTipi={yaziTipi}
+            setYaziTipi={setYaziTipi}
+            yaziBoyu={yaziBoyu}
+            setYaziBoyu={setYaziBoyu}
+            onizleme={modalOnizleme}
+            setOnizleme={setModalOnizleme}
+            onizle={notHtml}
+            minH={220}
+            onCtrlEnter={duzenleKaydet}
+            placeholder="Notu düzenle… biçimlendir, görsel ekle, emoji koy"
+            ipucu="Ctrl+Enter ile kaydet · Esc ile vazgeç"
           />
 
-          {modalOnizleme ? (
-            <div
-              className={`min-h-[220px] rounded-[9px] border border-slate-200 bg-white p-4 leading-relaxed ${YAZI_TIPI[yaziTipi]}`}
-              style={{ fontSize: yaziBoyu }}
-              dangerouslySetInnerHTML={{ __html: onizleHtml(duzenMetin) || '<span style="color:#cbd5e1">Önizle için yazı gir…</span>' }}
+          {/* EKLER (düzenleme) */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <b className="text-[13px] text-slate-700">📎 Ekler {duzenEkler.length ? `(${duzenEkler.length})` : ""}</b>
+              <Btn kucuk ghost onClick={() => duzenEkGiris.current?.click()}>
+                <Plus size={13} className="mr-1 inline" /> Dosya ekle
+              </Btn>
+            </div>
+            <input
+              ref={duzenEkGiris}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const dosyalar = Array.from(e.target.files || []);
+                void Promise.all(dosyalar.map(duzenEkEkle));
+                e.target.value = "";
+              }}
             />
-          ) : (
-            <textarea
-              ref={modalRef}
-              className={`${inp} min-h-[220px] resize-y leading-relaxed ${YAZI_TIPI[yaziTipi]}`}
-              style={{ fontSize: yaziBoyu }}
-              value={duzenMetin}
-              onChange={(e) => setDuzenMetin(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) duzenleKaydet(); }}
-              placeholder={"Notu düzenle…\n\nBiçimlendirme: **kalın**, *italik*, _altı çizili_, `kod`, # başlık, - liste satırı"}
-            />
-          )}
+            {duzenEkler.length === 0 ? (
+              <p className="text-[11px] text-slate-500">
+                Görsel, PDF vb. dosya ekleyebilirsin. Ekler notla birlikte saklanır ve kartta indirilebilir.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {duzenEkler.map((ek, i) => (
+                  <span key={i} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11.5px] text-slate-600">
+                    {ek.tur.startsWith("image/") ? "🖼" : "📄"} {ek.ad}
+                    <span className="text-slate-400">{boyutFmt(ek.boyut)}</span>
+                    <button onClick={() => setDuzenEkler((eski) => eski.filter((_, j) => j !== i))}
+                      className="text-slate-400 hover:text-red-500" title="Eki kaldır">✕</button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Tablolar */}
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
@@ -1934,6 +2073,19 @@ export function NotView({ db, setDb }: Props) {
               sil={() => setDuzenTablolar((eski) => eski.filter((_, j) => j !== i))}
             />
           ))}
+
+          {/* DIŞA AKTARMA (kaydetmeden önce de çalışır) */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+            <span className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Dışa aktar</span>
+            {([
+              ["📄 Word (.doc)", "word"],
+              ["🖨 PDF / Yazdır", "pdf"],
+              ["🌐 HTML", "html"],
+              ["📝 Metin (.txt)", "txt"]
+            ] as const).map(([e, t]) => (
+              <Btn key={t} kucuk ghost onClick={() => notIndir(modalNot(), t)}>{e}</Btn>
+            ))}
+          </div>
 
           <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
             <Btn onClick={duzenleKaydet}>💾 Kaydet</Btn>

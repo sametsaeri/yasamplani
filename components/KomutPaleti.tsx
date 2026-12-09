@@ -20,6 +20,7 @@ import {
 import type { Db } from "../lib/store";
 import { HESAP_TIP_AD } from "../lib/store";
 import { para, trh } from "../lib/format";
+import { duzMetin } from "../lib/zengin";
 import type { View } from "./Sidebar";
 
 type Sonuc = {
@@ -160,7 +161,7 @@ export default function KomutPaleti({ db, acik, kapat, setView, setAktif, kilitl
         ikon: <ListChecks size={15} />,
         baslik: g.text,
         alt: `${g.done ? "✓ tamam" : "○ açık"} · %${g.altlar?.length ? Math.round((g.altlar.filter((a) => a.done).length / g.altlar.length) * 100) : g.done ? 100 : 0}${g.tarih ? ` · ${trh(g.tarih)}` : ""}`,
-        puan: puanla(`${g.text} ${g.aciklama || ""}`, aranan),
+        puan: puanla(`${g.text} ${duzMetin(g.aciklama || "")}`, aranan),
         git: () => setView("gorev")
       })
     );
@@ -183,8 +184,8 @@ export default function KomutPaleti({ db, acik, kapat, setView, setAktif, kilitl
         grup: "Not",
         ikon: <StickyNote size={15} />,
         baslik: n.title || "Başlıksız not",
-        alt: (n.text || "").slice(0, 70),
-        puan: puanla(`${n.title} ${n.text}`, aranan),
+        alt: duzMetin(n.text).slice(0, 70),
+        puan: puanla(`${n.title} ${duzMetin(n.text)}`, aranan),
         git: () => setView("not")
       })
     );
@@ -195,8 +196,8 @@ export default function KomutPaleti({ db, acik, kapat, setView, setAktif, kilitl
         grup: "Günlük",
         ikon: <PenLine size={15} />,
         baslik: j.title || trh(j.date),
-        alt: `${trh(j.date)} · ${j.text.slice(0, 60)}`,
-        puan: puanla(`${j.title} ${j.text}`, aranan),
+        alt: `${trh(j.date)} · ${duzMetin(j.text).slice(0, 60)}`,
+        puan: puanla(`${j.title} ${duzMetin(j.text)}`, aranan),
         git: () => setView("gunluk")
       })
     );

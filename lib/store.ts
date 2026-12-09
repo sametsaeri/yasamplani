@@ -142,6 +142,17 @@ export type Tablo = {
   hucreler: string[][];
 };
 
+/** Nota eklenen dosya (görsel vb.) — data-URL olarak saklanır, boyutu gösterilir */
+export type NotEki = {
+  ad: string;
+  /** MIME türü (image/png, application/pdf…) */
+  tur: string;
+  /** Bayt cinsinden özgün boyut */
+  boyut: number;
+  /** data-URL içeriği */
+  veri: string;
+};
+
 export type Note = {
   id: string;
   title: string;
@@ -152,6 +163,8 @@ export type Note = {
   etiketler?: string[];
   /** notun içindeki tablolar (opsiyonel; eski kayıtlarda yoktur) */
   tablolar?: Tablo[];
+  /** nota eklenen dosyalar (görsel/PDF…) */
+  ekler?: NotEki[];
   pinned?: boolean;
   /** çöp kutusu: silinen not kaybolmaz, "Silinen Notlar" bölümünde durur */
   silindi?: boolean;
