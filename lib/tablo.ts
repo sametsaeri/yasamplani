@@ -55,12 +55,16 @@ export function sayiyeCevir(metin: string): number | null {
   return null;
 }
 
-/** Sayıyı Türkçe biçimde yazar: 1234 → "1234", 12,5 → "12,5" */
+/** Sayıyı Türkçe biçimde yazar: 1234 → "1.234", 1234,5 → "1.234,50" (küsür , ile, binlik . ile) */
 export function sayiBicim(n: number): string {
   if (!Number.isFinite(n)) return "#HATA";
-  if (Number.isInteger(n)) return String(n);
-  const yuvarli = Math.round(n * 10000) / 10000;
-  return String(yuvarli).replace(".", ",");
+  const neg = n < 0;
+  const m = Math.abs(Math.round(n * 100) / 100);
+  const tam = Math.floor(m);
+  const kusan = Math.round((m - tam) * 100);
+  const tamStr = tam.toLocaleString("tr-TR"); // 1.234
+  const kusiStr = kusan > 0 ? "," + String(kusan).padStart(2, "0") : "";
+  return (neg ? "-" : "") + tamStr + kusiStr;
 }
 
 /** Hesaplanmış değeri ekranda gösterecek metne çevirir */

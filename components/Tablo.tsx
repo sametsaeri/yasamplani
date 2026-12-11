@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import type { Tablo } from "../lib/store";
-import { formulluMu, sayiyeCevir, sutunHarfi, tabloGosterim, tabloNormalle } from "../lib/tablo";
+import { formulluMu, sayiBicim, sayiyeCevir, sutunHarfi, tabloGosterim, tabloNormalle } from "../lib/tablo";
 import { Btn, inp } from "./ui";
 
 type Ed = { s: number; c: number };
@@ -217,6 +217,20 @@ export function TabloGorunum({ tablo }: { tablo: Tablo }) {
   const t = useMemo(() => tabloNormalle(tablo), [tablo]);
   const gosterim = useMemo(() => tabloGosterim(t), [t]);
 
+  /** Her sütunun sayısal toplamı (sayı olan hücreler) */
+  const sutunToplamlari = useMemo(() => {
+    return t.sutunlar.map((_, c) => {
+      let toplam = 0;
+      var varSayi = false;
+      for (let s = 0; s < t.hucreler.length; s++) {
+        const v = sayiyeCevir(gosterim[s]?.[c] ?? "");
+        if (v !== null) { toplam += v; varSayi = true; }
+      }
+      return varSayi ? toplam : null;
+    });
+  }, [t, gosterim]);
+  const baskaSayiVar = sutunToplamlari.some((x) => x !== null);
+
   return (
     <div className="mt-3 overflow-hidden rounded-xl border border-slate-200">
       {t.ad && (
@@ -264,6 +278,20 @@ export function TabloGorunum({ tablo }: { tablo: Tablo }) {
                 })}
               </tr>
             ))}
+            {/* Altta sabit toplam satırı */}
+            {baskaSayiVar && (
+              <tr className="bg-slate-100 font-semibold border-t-2 border-slate-300">
+                <td className="border-b border-r border-slate-100 px-2 py-1.5 text-right text-[11px] text-slate-600">Toplam</td>
+                {t.sutunlar.map((_, c) => {
+                  const toplam = sutunToplamlari[c];
+                  return (
+                    <td key={c} className={`border-b border-r border-slate-100 px-2 py-1.5 last:border-r-0 text-right tabular-nums text-[11px] text-slate-600`}>
+                      {toplam !== null ? sayiBicim(toplam) : "—"}
+                    </td>
+                  );
+                })}
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

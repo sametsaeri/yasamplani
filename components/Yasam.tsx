@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import type { Db, Note, NotEki, Plan, Task, Tablo } from "../lib/store";
+import type { Db, Journal, Ledger, Account, Note, NotEki, Plan, Task, Tablo, Tx } from "../lib/store";
 import { bugun, para, trh, uid } from "../lib/format";
 import { kalanEtiket, yaklasanOdemeler } from "../lib/hatirlatici";
 import { Alan, Baslik, Bos, Btn, Card, Cubuk, Modal, SilBtn, inp } from "./ui";
@@ -1206,10 +1206,21 @@ export function GunlukView({ db, setDb }: Props) {
   const [ara, setAra] = useState("");
   const [etiketler, setEtiketler] = useState<string[]>([]);
   const [yeniEtiket, setYeniEtiket] = useState("");
+  const [klasor, setKlasor] = useState("");
   const [yaziTipi, setYaziTipi] = useState<string>("sans");
   const [yaziBoyu, setYaziBoyu] = useState(16);
   const [onizleme, setOnizleme] = useState(false);
   const [etiketFiltre, setEtiketFiltre] = useState("");
+  const [klasorFiltre, setKlasorFiltre] = useState("");
+  // Düzenleme modu
+  const [duzenId, setDuzenId] = useState<string | null>(null);
+  const [duzenBaslik, setDuzenBaslik] = useState("");
+  const [duzenMetin, setDuzenMetin] = useState("");
+  const [duzenTarih, setDuzenTarih] = useState("");
+  const [duzenRuh, setDuzenRuh] = useState("");
+  const [duzenEnerji, setDuzenEnerji] = useState(3);
+  const [duzenEtiketler, setDuzenEtiketler] = useState<string[]>([]);
+  const [duzenKlasor, setDuzenKlasor] = useState("");
 
 
   const etiketEkle = () => {
@@ -1221,15 +1232,60 @@ export function GunlukView({ db, setDb }: Props) {
 
   const kaydet = () => {
     if (bosHtmlMi(metin)) return alert("Yazı gir.");
-    setDb((d) => ({
-      ...d,
-      journal: [...d.journal, {
-        id: uid(), date: tarih || bugun(), title: baslik || "Günlük",
-        text: metin.trim(), mod: ruh, enerji, etiketler: etiketler.length ? etiketler : undefined
-      }]
-    }));
-    setMetin(""); setBaslik(""); setRuh(""); setEnerji(3); setEtiketler([]); setYeniEtiket("");
+    if (duzenId) {
+      // Düzenleme
+      setDb((d) => ({
+        ...d,
+        journal: d.journal.map((j) =>
+          j.id === duzenId
+            ? {
+                ...j,
+                date: tarih || bugun(),
+                title: baslik || "Günlük",
+                text: metin.trim(),
+                mod: ruh,
+                enerji,
+                etiketler: etiketler.length ? etiketler : undefined,
+                klasor: klasor.trim() || undefined,
+              }
+            : j
+        ),
+      }));
+    } else {
+      setDb((d) => ({
+        ...d,
+        journal: [...d.journal, {
+          id: uid(), date: tarih || bugun(), title: baslik || "Günlük",
+          text: metin.trim(), mod: ruh, enerji, etiketler: etiketler.length ? etiketler : undefined,
+          klasor: klasor.trim() || undefined,
+        }]
+      }));
+    }
+    setMetin(""); setBaslik(""); setRuh(""); setEnerji(3); setEtiketler([]); setYeniEtiket(""); setKlasor("");
+    setDuzenId(null); setDuzenBaslik(""); setDuzenMetin(""); setDuzenTarih("");
+    setDuzenRuh(""); setDuzenEnerji(3); setDuzenEtiketler([]); setDuzenKlasor("");
     setSekme("liste");
+  };
+
+  const duzenleAc = (j: Journal) => {
+    setDuzenId(j.id);
+    setDuzenBaslik(j.title);
+    setDuzenMetin(j.text);
+    setDuzenTarih(j.date);
+    setDuzenRuh(j.mod);
+    setDuzenEnerji(j.enerji);
+    setDuzenEtiketler(j.etiketler || []);
+    setDuzenKlasor(j.klasor || "");
+    // yazım formuna doldur
+    setBaslik(j.title); setMetin(j.text); setTarih(j.date); setRuh(j.mod);
+    setEnerji(j.enerji); setEtiketler(j.etiketler || []); setKlasor(j.klasor || "");
+    setSekme("yaz");
+  };
+
+  const duzenleIptal = () => {
+    setDuzenId(null); setDuzenBaslik(""); setDuzenMetin(""); setDuzenTarih("");
+    setDuzenRuh(""); setDuzenEnerji(3); setDuzenEtiketler([]); setDuzenKlasor("");
+    setMetin(""); setBaslik(""); setRuh(""); setEnerji(3); setEtiketler([]); setKlasor("");
   };
 
   /** Kayıtlardaki tüm etiketler */
@@ -1239,11 +1295,19 @@ export function GunlukView({ db, setDb }: Props) {
     return [...s].sort((a, b) => a.localeCompare(b, "tr"));
   }, [db.journal]);
 
+  /** Kayıtlardaki tüm klasörler */
+  const tumKlasorler = useMemo(() => {
+    const s = new Set<string>();
+    db.journal.forEach((j) => { if (j.klasor) s.add(j.klasor); });
+    return [...s].sort((a, b) => a.localeCompare(b, "tr"));
+  }, [db.journal]);
+
   const a = ara.toLocaleLowerCase("tr");
   const liste = [...db.journal]
     .reverse()
     .filter((j) => (etiketFiltre ? (j.etiketler || []).includes(etiketFiltre) : true))
-    .filter((j) => !a || (j.title + " " + duzMetin(j.text) + " " + (j.etiketler || []).join(" ")).toLocaleLowerCase("tr").includes(a));
+    .filter((j) => (klasorFiltre ? j.klasor === klasorFiltre : true))
+    .filter((j) => !a || (j.title + " " + duzMetin(j.text) + " " + (j.etiketler || []).join(" ") + " " + (j.klasor || "")).toLocaleLowerCase("tr").includes(a));
 
 
   return (
@@ -1317,6 +1381,21 @@ export function GunlukView({ db, setDb }: Props) {
                 <span className="ml-2 text-xs text-slate-400">{["🛌", "😮‍💨", "😐", "🙂", "⚡"][enerji - 1]}</span>
               </div>
             </div>
+            <div className="flex flex-col justify-end">
+              <span className="mb-1 block text-xs font-medium text-slate-500">Klasör</span>
+              <input className={inp} value={klasor} onChange={(e) => setKlasor(e.target.value)} placeholder="örn: İş, Aile, Sağlık" />
+            </div>
+            {tumKlasorler.length > 0 && (
+              <div className="flex flex-wrap items-end gap-1 mt-2">
+                <span className="text-[11px] text-slate-400">Önceki klasörler:</span>
+                {tumKlasorler.map((k) => (
+                  <button key={k} onClick={() => setKlasor(k)}
+                    className="rounded-full border border-slate-200 px-2 py-0.5 text-[11px] text-slate-500 hover:bg-slate-50 hover:text-slate-900">
+                    #{k}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Word benzeri zengin editör: biçimlendirme, görsel, emoji */}
@@ -1338,8 +1417,17 @@ export function GunlukView({ db, setDb }: Props) {
           </div>
 
           <div className="mt-3 flex flex-wrap gap-2">
-            <Btn onClick={kaydet}>Kaydet</Btn>
-            <Btn ghost onClick={() => { setMetin(""); setBaslik(""); setEtiketler([]); }}>Temizle</Btn>
+            {duzenId ? (
+              <>
+                <Btn onClick={kaydet}>Güncelle</Btn>
+                <Btn ghost onClick={duzenleIptal}>Düzenleme İptal</Btn>
+              </>
+            ) : (
+              <>
+                <Btn onClick={kaydet}>Kaydet</Btn>
+                <Btn ghost onClick={() => { setMetin(""); setBaslik(""); setEtiketler([]); setKlasor(""); }}>Temizle</Btn>
+              </>
+            )}
           </div>
         </Card>
       )}
@@ -1349,16 +1437,26 @@ export function GunlukView({ db, setDb }: Props) {
           <Baslik sag={<span className="text-xs font-normal text-slate-400">{db.journal.length} kayıt</span>}>Günlüklerim</Baslik>
 
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <input className={`${inp} max-w-[260px]`} value={ara} onChange={(e) => setAra(e.target.value)} placeholder="Günlükte ara..." />
+            <input className={`${inp} max-w-[240px]`} value={ara} onChange={(e) => setAra(e.target.value)} placeholder="Günlükte ara..." />
             <div className="flex flex-wrap gap-1">
-              <button onClick={() => setEtiketFiltre("")}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${!etiketFiltre ? "bg-slate-900 text-white" : "border border-slate-200 bg-white text-slate-500"}`}>
+              <button onClick={() => { setEtiketFiltre(""); setKlasorFiltre(""); }}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${!etiketFiltre && !klasorFiltre ? "bg-slate-900 text-white" : "border border-slate-200 bg-white text-slate-500"}`}>
                 Tümü
               </button>
               {tumEtiketler.map((e) => (
                 <button key={e} onClick={() => setEtiketFiltre(etiketFiltre === e ? "" : e)}
                   className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${etiketFiltre === e ? "bg-slate-900 text-white" : "border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"}`}>
                   #{e}
+                </button>
+              ))}
+              <button onClick={() => setKlasorFiltre("")}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${!klasorFiltre ? "bg-slate-900 text-white" : "border border-slate-200 bg-white text-slate-500"}`}>
+                Klasör: Tümü
+              </button>
+              {tumKlasorler.map((k) => (
+                <button key={k} onClick={() => setKlasorFiltre(klasorFiltre === k ? "" : k)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${klasorFiltre === k ? "bg-indigo-600 text-white" : "border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"}`}>
+                📁 {k}
                 </button>
               ))}
             </div>
@@ -1368,10 +1466,12 @@ export function GunlukView({ db, setDb }: Props) {
             <div key={j.id} className="mb-2 rounded-xl border border-slate-200 p-3">
               <div className="flex flex-wrap items-baseline gap-2">
                 <b>{j.mod ? j.mod + " " : ""}{j.title}</b>
+                {j.klasor ? <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] text-indigo-700 font-medium">📁 {j.klasor}</span> : null}
                 <span className="text-[11px] text-slate-400">{trh(j.date)}</span>
                 {(j.etiketler || []).map((e) => (
                   <span key={e} className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">#{e}</span>
                 ))}
+                <Btn kucuk ghost onClick={() => duzenleAc(j)}>Düzenle</Btn>
                 <SilBtn onClick={() => { if (confirm("Silinsin mi?")) setDb((d) => ({ ...d, journal: d.journal.filter((x) => x.id !== j.id) })); }} />
               </div>
               <div

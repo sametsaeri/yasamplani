@@ -9,17 +9,17 @@ import { AsistanView, RaporView } from "../../components/Rapor";
 import { YardimView } from "../../components/Yardim";
 import { OnboardingTur } from "../../components/OnboardingTur";
 import { gitSayfasi } from "../../lib/navigasyon";
-import type { Db } from "../../lib/store";
+import type { Db, Tx, Ledger, Account } from "../../lib/store";
 import { useDb } from "../../lib/store";
 import { ayToplam, defterOzet } from "../../lib/finance";
-import { buAy, bugun, para, trh } from "../../lib/format";
+import { buAy, bugun, para, trh, uid } from "../../lib/format";
 import { cikis, giris, hatirlanan, kullaniciAd, kullanicilariYukle, otomatikGiris, oturum, parolaHatirla, unut, veriAnahtari } from "../../lib/auth";
 import { cloudMe, cloudGiris, cloudCikis, girisHatasiSec, apiTokenAl } from "../../lib/api";
 import { otoYedekle, gunAnahtari } from "../../lib/yedek";
 import { pcYedekYaz } from "../../lib/pcYedek";
 import { diskYedekYaz, diskGunlukYedekYaz } from "../../lib/elektron";
 import { cloudGunlukYedekKaydet } from "../../lib/api";
-import { Btn, Card, KullaniciPaneli, Stat, yakinlastirmaBaslat } from "../../components/ui";
+import { Alan, Btn, Card, KullaniciPaneli, Modal, SilBtn, Stat, inp, yakinlastirmaBaslat } from "../../components/ui";
 import { bugunkuOdemeler, kalanEtiket, TUR_EMOJI, TUR_ETIKET, yaklasanOdemeler } from "../../lib/hatirlatici";
 import type { Odeme } from "../../lib/hatirlatici";
 
@@ -346,6 +346,14 @@ function Uygulama({ eposta, onCikis }: { eposta: string; onCikis: () => void }) 
   });
   const [kilitParola, setKilitParola] = useState("");
   const [kilitHata, setKilitHata] = useState("");
+  // Hızlı işlem (gider/gelir) butonu
+  const [hizliAcik, setHizliAcik] = useState(false);
+  const [hizliTip, setHizliTip] = useState<"gider" | "gelir">("gider");
+  const [hizliTarih, setHizliTarih] = useState(bugun());
+  const [hizliTutar, setHizliTutar] = useState("");
+  const [hizliAciklama, setHizliAciklama] = useState("");
+  const [hizliKategori, setHizliKategori] = useState("Diğer");
+  const [hizliHesap, setHizliHesap] = useState("");
   useEffect(() => {
     try {
       if (kilitli) sessionStorage.setItem("hp-kilit", "1");
@@ -525,6 +533,31 @@ function Uygulama({ eposta, onCikis }: { eposta: string; onCikis: () => void }) 
     gitSayfasi("/giris");
   };
 
+  /** Hızlı işlem: seçilen defterin hesabına gider/gelir ekler. */
+  const kaydetHizliIslem = () => {
+    if (!hizliTutar.trim()) return alert("Tutar girin.");
+    if (!hizliHesap) return alert("Hesap seçin.");
+    const m = Number(hizliTutar.replace(/\./g, "").replace(",", "."));
+    if (!Number.isFinite(m) || m <= 0) return alert("Geçerli bir tutar girin.");
+    const tx: Tx = {
+      id: uid(),
+      ledger_id: db.aktif,
+      account_id: hizliHesap,
+      to_account_id: "",
+      type: hizliTip === "gelir" ? "income" : "expense",
+      amount: Math.round(m * 100) / 100,
+      date: hizliTarih,
+      description: hizliAciklama || (hizliTip === "gelir" ? "Gelir" : "Gider"),
+      category: hizliKategori,
+      doc: "yok",
+      due: "",
+      paid: true,
+    };
+    setDb((d) => ({ ...d, transactions: [...d.transactions, tx] }));
+    setHizliAcik(false);
+    setHizliTutar(""); setHizliAciklama("");
+  };
+
   return (
     <div className="min-h-screen">
       <Sidebar
@@ -603,7 +636,78 @@ function Uygulama({ eposta, onCikis }: { eposta: string; onCikis: () => void }) 
           {view === "asistan" && <AsistanView db={db} setDb={setDb} />}
           {view === "yardim" && <YardimView />}
         </div>
+
+        {/* Hızlı işlem butonu (sabit, sağ alt) */}
+        <button
+          type="button"
+          onClick={() => { setHizliAcik(true); setHizliTip("gider"); }}
+          className="fixed right-4 bottom-4 z-50 rounded-full bg-indigo-600 px-4 py-2.5 text-white font-bold shadow-xl hover:bg-indigo-500 hover:scale-105 transition"
+        >
+          ➕ Hızlı İşlem
+        </button>
       </main>
+
+      {/* Hızlı işlem modal */}
+      <Modal acik={hizliAcik} kapat={() => setHizliAcik(false)}
+        baslik={<span className="flex items-center gap-2">{hizliTip === "gelir" ? "💰" : "💸"} Hızlı {hizliTip === "gelir" ? "Gelir" : "Gider"} Ekle</span>}
+      >
+        <div className="space-y-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setHizliTip("gider")}
+              className={`flex-1 py-2 rounded-lg font-bold transition ${hizliTip === "gider" ? "bg-red-500 text-white shadow" : "text-slate-600 hover:bg-slate-100"}`}
+            >
+              💸 Gider Ekle
+            </button>
+            <button
+              type="button"
+              onClick={() => setHizliTip("gelir")}
+              className={`flex-1 py-2 rounded-lg font-bold transition ${hizliTip === "gelir" ? "bg-emerald-500 text-white shadow" : "text-slate-600 hover:bg-slate-100"}`}
+            >
+              💰 Gelir Ekle
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Alan etiket="Defter">
+              <select className={inp} disabled value={db.aktif}
+                onChange={() => {}}>
+                {db.ledgers.find((d) => d.id === db.aktif)?.name || db.aktif}
+              </select>
+            </Alan>
+            <Alan etiket="Hesap">
+              <select className={inp} value={hizliHesap} onChange={(e) => setHizliHesap(e.target.value)}>
+                <option value="">Hesap seçin</option>
+                {db.accounts
+                  .filter((a) => a.ledger_id === db.aktif)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>{a.name}</option>
+                  ))}
+              </select>
+            </Alan>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Alan etiket="Tarih">
+              <input type="date" className={inp} value={hizliTarih} onChange={(e) => setHizliTarih(e.target.value)} />
+            </Alan>
+            <Alan etiket="Tutar (₺)">
+              <input className={inp} value={hizliTutar} onChange={(e) => setHizliTutar(e.target.value)} placeholder="1.234,56" />
+            </Alan>
+          </div>
+          <Alan etiket="Açıklama">
+            <input className={inp} value={hizliAciklama} onChange={(e) => setHizliAciklama(e.target.value)} placeholder="örn: Market alışverişi" />
+          </Alan>
+          <Alan etiket="Kategori">
+            <select className={inp} value={hizliKategori} onChange={(e) => setHizliKategori(e.target.value)}>
+              <option>Diğer</option><option>Market</option><option>Ulaşım</option><option>Fatura</option><option>Maas</option><option>Yatırım</option>
+            </select>
+          </Alan>
+          <div className="flex justify-end gap-2">
+            <Btn ghost onClick={() => setHizliAcik(false)}>İptal</Btn>
+            <Btn onClick={kaydetHizliIslem}>{hizliTip === "gelir" ? "Gelir Ekle" : "Gider Ekle"}</Btn>
+          </div>
+        </div>
+      </Modal>
 
       {/* B5: hareketsizlik / sekme gizliyken kilit ekranı */}
       {kilitli && (

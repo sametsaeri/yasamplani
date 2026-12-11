@@ -134,6 +134,8 @@ export type Journal = {
   enerji: number;
   /** kullanıcı etiketleri (#iş #aile gibi serbest metin) */
   etiketler?: string[];
+  /** klasör/klassörleme (örn: İş, Aile, Sağlık) */
+  klasor?: string;
 };
 /** Not içindeki Excel benzeri tablo: sütun başlıkları + hücreler (hücre "=…" ile formül tutabilir) */
 export type Tablo = {

@@ -76,11 +76,11 @@ export default function AnaSayfa() {
             tek ekranda.
           </span>
         </h1>
-        <p className="anim-giris mx-auto mt-6 max-w-[640px] text-[16px] leading-relaxed text-slate-400 sm:text-[17.5px]">
-          Hesap Planım; defterler, hesaplar, çek ve faturalar, bütçe, görevler, geldiğimiz
-          gün planları ve günlüklerini <b className="text-slate-200">tek sade ekranda</b> toplar.
-          Verilerin <b className="text-slate-200">yalnızca sana aittir</b> — şifren veritabanında
-          şifreli (<span className="text-indigo-300">bcrypt</span>) saklanır.
+        <p className="anim-giris mx-auto mt-6 max-w-[640px] text-[16px] leading-relaxed text-slate-300 sm:text-[17.5px]">
+          Hesap Planım; defterler, hesaplar, çek ve faturalar, bütçe, görevler, günlük
+          planların ve günlüklerini <b className="text-slate-100">tek sade ekranda</b> toplar.
+          Verilerin <b className="text-slate-100">yalnızca sana aittir</b> — şifren{" "}
+          <span className="text-indigo-200">güçlü şifreleme ile korunur</span>.
         </p>
 
         <div className="anim-giris mt-9 flex flex-wrap items-center justify-center gap-3">
@@ -250,7 +250,7 @@ export default function AnaSayfa() {
           <HamLink href="/giris" className="transition hover:text-slate-300">Giriş</HamLink>
           <HamLink href="/kayit" className="transition hover:text-slate-300">Kayıt</HamLink>
           <a href="#ozellikler" className="transition hover:text-slate-300">Özellikler</a>
-          <span className="ml-auto">🔒 Veriler yalnızca senin hesabında</span>
+          <span className="ml-auto">⤓ İstediğin zaman dışa aktar</span>
         </div>
       </footer>
     </main>
